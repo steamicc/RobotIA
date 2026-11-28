@@ -357,6 +357,10 @@ void initialisation() {
   // Bus I2C interne : la bibliothèque STeaMi l'initialise et partage ses composants
   accelero.begin();
   gyro.begin();
+  // Gyroscope à ±2000 dps (104 Hz), comme l'ancien pilote ISM330DLCSensor : la bibliothèque STeaMi règle ±250 dps par défaut
+  if (SteamiISM330DL* imu = Steami.ism330dl()) {
+    imu->configureGyro(SteamiISM330DL::GyroOdr::HZ_104, SteamiISM330DL::GyroScale::DPS_2000);
+  }
   mcp = Steami.mcp23009e();  // nullptr si le GPIO expander ne répond pas
   if (mcp != nullptr) {
     mcp->setup(MCP23009_BTN_UP, MCP23009_DIR_INPUT, MCP23009_PULLUP);
