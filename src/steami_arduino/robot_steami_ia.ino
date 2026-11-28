@@ -9,20 +9,29 @@
    - bumper avec 2 switchs
    - stick 8LEDs Neopixel
    - communication BLE (https://apkpure.com/ble-simple-remote/com.ble.remote.simple/download)
+
+   Fonctionne sur les trois releases de la carte STeaMi (V1a, V1b et V1c) :
+   la bibliothèque STeaMi (gestionnaire de bibliothèques Arduino) reconnaît
+   la release et pilote son écran (OLED 128 x 128 sur V1a/V1b, TFT couleur
+   240 x 240 sur V1c).
 */
+#ifdef ARDUINO_API_VERSION  // core STM32 3.x (celui qu'installe l'Arduino IDE) : la classe s'appelle Uart
+Uart JacdacSerial(PB7, PB6); //déclaration du serial jacdac
+#else                       // core STM32 2.x
 HardwareSerial JacdacSerial(PB7, PB6); //déclaration du serial jacdac avec la commande hardwareSerial qui le permet
+#endif
 #include <Servo.h>                // bibliothèque servo
 #include <Wire.h>                 // bibliothèque pour liaison I2C
 #include "PCF8574.h"              // bibliothèque pour GPIO expanders (https://github.com/RobTillaart/PCF8574)
-#include <U8g2lib.h>              // bibliothèque pour afficheur OLED
-#include <SPI.h>                  // bibliothèque SPI (afficheur OLED)
 #include <VL53L0X.h>              // bibliothèque pour TOF
 #include <Adafruit_NeoPixel.h>    // bibliothèque pour  Stick LED
-#include <MCP23009E.h>            // bibliothèque pour GIOP expander STeaMi
 #include "STM32TimerInterrupt.h"  // bibliothèque pour timer
 #include "STM32_ISR_Timer.h"      // bibliothèque pour timer
 #include <STM32duinoBLE.h>        // bibliothèque pour BLE
-#include <ISM330DLCSensor.h>      // bibliothèque pour accéléromètre / gyroscope
+#include <SteamiBoard.h>          // bibliothèque STeaMi : release de la carte, GPIO expander (boutons)
+#include <SteamiDisplay.h>        // bibliothèque STeaMi : écran de la carte (V1a/V1b et V1c)
+#include <SteamiAccelerometer.h>  // bibliothèque STeaMi : accéléromètre
+#include <SteamiGyroscope.h>      // bibliothèque STeaMi : gyroscope
 
 #define DEBUG
 #define Moteur_AVD
@@ -30,9 +39,7 @@ HardwareSerial JacdacSerial(PB7, PB6); //déclaration du serial jacdac avec la c
 #define Moteur_AVG
 #define Moteur_ARG
 
-// Broches du contrôleur I2C
-#define I2C1_SDA PB9
-#define I2C1_SCL PB8
+// Broches du contrôleur I2C externe (le bus interne I2C1 est géré par la bibliothèque STeaMi)
 #define I2C3_SDA PC1
 #define I2C3_SCL PC0
 // TOF VL53L0X
@@ -96,8 +103,6 @@ HardwareSerial JacdacSerial(PB7, PB6); //déclaration du serial jacdac avec la c
 #define CorrectionArrD 50
 #define CorrectionArrG 35
 
-const int RESET_PIN = RST_EXPANDER;
-
 uint8_t posMenu = 0;
 uint8_t lastUp = HIGH;
 uint8_t lastDown = HIGH;
@@ -129,9 +134,6 @@ volatile uint8_t compt_CO_ARD = 0;
 volatile uint8_t compt_CO_ARG = 0;
 volatile uint8_t compt_CO_AVG = 0;
 
-int32_t accelerometer[3];
-int32_t gyroscope[3];
-
 unsigned long millisBLE = 0;
 unsigned long millisSonar = 0;
 
@@ -139,7 +141,7 @@ Servo servomoteur;  // Nom du servo
 
 TwoWire Wire3(I2C3_SDA, I2C3_SCL);  // Instanciations des contrôleurs I2C
 
-U8G2_SSD1327_EA_W128128_F_4W_SW_SPI u8g2(U8G2_R0, /* clock=*/PA1, /* data=*/PB5, /* cs=*/PD0, /* dc=*/PB4, /* reset=*/PA12);
+SteamiDisplay ecran;  // écran de la carte : OLED 128 px (V1a/V1b) ou TFT 240 px (V1c)
 
 Adafruit_NeoPixel strip(NbLED, StickLED, NEO_GRB + NEO_KHZ800);
 
@@ -153,7 +155,7 @@ VL53L0X ToF4;
 VL53L0X ToF5;
 VL53L0X ToF6;
 
-MCP23009E mcp(Wire, MCP23009_I2C_ADDR);
+SteamiMCP23009E* mcp = nullptr;  // GPIO expander des boutons, partagé par la bibliothèque STeaMi
 
 BLEService remoteService("6E400001-B5A3-F393-E0A9-E50E24DCCA9E");  // create service
 BLEStringCharacteristic rxCharacteristic("6E400002-B5A3-F393-E0A9-E50E24DCCA9E", BLEWrite, MAX_NB_CHAR);
@@ -161,8 +163,8 @@ BLEStringCharacteristic rxCharacteristic("6E400002-B5A3-F393-E0A9-E50E24DCCA9E",
 STM32Timer ITimer(TIM1);  // Timer pour échantillonnage fourches optiques
 STM32_ISR_Timer ISR_Timer;
 
-TwoWire dev_i2c(I2C1_SDA, I2C1_SCL);
-ISM330DLCSensor AccGyr(&dev_i2c);
+SteamiAccelerometer accelero;  // ISM330DL sur le bus interne, en g
+SteamiGyroscope gyro;          // ISM330DL sur le bus interne, en degrés par seconde
 
 // ********************* interruptions *****************************
 
@@ -214,11 +216,51 @@ void echant() {
   fronts_CO_AVG = 0;
 }
 
+// ********************* écran *************************************
+
+// Chaque écran du robot est une liste de lignes de texte centrées sur l'écran
+// rond. La même fonction sert sur l'écran de 128 px (V1a/V1b) et sur celui de
+// 240 px (V1c) : la hauteur des caractères et l'interligne suivent l'écran.
+// La ligne numéro "selection" est écrite en noir dans une box blanche
+// (-1 : aucune ligne sélectionnée).
+void afficheLignes(const char* const lignes[], uint8_t nbLignes, int8_t selection) {
+  const int16_t h = ecran.textHeight(1);  // hauteur d'une ligne de texte
+  const int16_t pas = h + h / 2;          // interligne
+  int16_t y = ecran.centerY() - (nbLignes * pas) / 2 + (pas - h) / 2;  // haut de la 1re ligne
+  ecran.clear();
+  for (uint8_t i = 0; i < nbLignes; i++) {
+    const int16_t w = ecran.textWidth(lignes[i], 1);
+    const int16_t x = ecran.centerX() - w / 2;
+    if (i == selection) {
+      ecran.rect(x - 2, y - 1, w + 4, h + 2, STEAMI_WHITE, true);  // dessin de la box
+      ecran.text(lignes[i], x, y, STEAMI_BLACK, 1);                 // couleur texte noir
+    } else {
+      ecran.text(lignes[i], x, y, STEAMI_WHITE, 1);  // couleur texte blanc
+    }
+    y += pas;
+  }
+  ecran.show();
+}
+
+const char* etat(bool ok) {
+  return ok ? "OK" : "KO";
+}
+
+// Vrai sur l'écran de 128 px (V1a/V1b) : 16 caractères par ligne au lieu de 30
+bool petitEcran() {
+  return ecran.width() < 200;
+}
+
 // ********************* setup *************************************
 
 void setup() {
   Serial.begin(9600);
-  u8g2.begin();
+  // L'écran d'abord : sur V1c, son buffer (115 200 octets d'un seul bloc)
+  // s'obtient plus facilement tant que la mémoire est encore libre.
+  if (!ecran.begin()) {
+    Serial.print("Ecran : ");
+    Serial.println(ecran.error());
+  }
   JacdacSerial.setHalfDuplex(); //activation de la com via le jacdac pour dire au code attention cette com fait les deux : RX et TX
   JacdacSerial.begin(115200); //et démarrage de la com à 115200 bauds.
   JacdacSerial.setTimeout(10); // timeout court (10 ms) : readStringUntil() ne bloque pas la boucle sur une trame incomplète
@@ -298,12 +340,8 @@ void gestion_interruptions() {
 
 //-------------- début de la fonction affichage setup : ----------------
 void affsetup() {
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_ncenB10_tf);
-  u8g2.drawStr(15, 50, "Robot IA 4x4");
-  u8g2.setFont(u8g2_font_ncenB08_tr);
-  u8g2.drawStr(25, 70, "GS Ingenierie");
-  u8g2.sendBuffer();
+  const char* lignes[] = { "Robot IA 4x4", "", "GS Ingenierie" };
+  afficheLignes(lignes, 3, -1);
 #ifdef DEBUG
   Serial.println("Début setup");
 #endif
@@ -313,19 +351,19 @@ void affsetup() {
 //------------------- début de la fonction initialisation ----------------
 void initialisation() {
   uint8_t flagInit = true;
-  Wire3.begin();  // Initialisation du bus I2C
-  Wire.setSDA(I2C1_SDA);
-  Wire.setSCL(I2C1_SCL);
-  Wire.begin();
-  dev_i2c.begin();
-  AccGyr.begin();
-  AccGyr.Enable_X();
-  AccGyr.Enable_G();
-  mcp.begin(RESET_PIN);
-  mcp.setup(MCP23009_BTN_UP, MCP23009_DIR_INPUT, MCP23009_PULLUP);
-  mcp.setup(MCP23009_BTN_DOWN, MCP23009_DIR_INPUT, MCP23009_PULLUP);
-  mcp.setup(MCP23009_BTN_LEFT, MCP23009_DIR_INPUT, MCP23009_PULLUP);
-  mcp.setup(MCP23009_BTN_RIGHT, MCP23009_DIR_INPUT, MCP23009_PULLUP);
+  uint8_t okExp0, okExp1;  // résultats affichés à l'écran
+  uint8_t okTOF1, okTOF2, okTOF3, okTOF4, okTOF5, okTOF6;
+  Wire3.begin();  // Initialisation du bus I2C externe
+  // Bus I2C interne : la bibliothèque STeaMi l'initialise et partage ses composants
+  accelero.begin();
+  gyro.begin();
+  mcp = Steami.mcp23009e();  // nullptr si le GPIO expander ne répond pas
+  if (mcp != nullptr) {
+    mcp->setup(MCP23009_BTN_UP, MCP23009_DIR_INPUT, MCP23009_PULLUP);
+    mcp->setup(MCP23009_BTN_DOWN, MCP23009_DIR_INPUT, MCP23009_PULLUP);
+    mcp->setup(MCP23009_BTN_LEFT, MCP23009_DIR_INPUT, MCP23009_PULLUP);
+    mcp->setup(MCP23009_BTN_RIGHT, MCP23009_DIR_INPUT, MCP23009_PULLUP);
+  }
   pinMode(ENA_ARD, OUTPUT);
   pinMode(ENB_AVD, OUTPUT);
   pinMode(ENA_AVG, OUTPUT);
@@ -350,38 +388,29 @@ void initialisation() {
   digitalWrite(ENA_ARD, LOW);
   digitalWrite(ENA_AVG, LOW);
   digitalWrite(ENB_ARG, LOW);
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_helvB08_tr);
-  u8g2.drawStr(25, 10, "Initialisation");
-  u8g2.setCursor(15, 25);
-  u8g2.print("Init I/O Exp. 0 : ");
 #ifdef DEBUG
   Serial.print("Init I/O Exp. 0 : ");
 #endif
-  if (pcf8574_0.begin()) {
-    u8g2.print("OK");
+  okExp0 = pcf8574_0.begin();
+  if (okExp0) {
 #ifdef DEBUG
     Serial.println("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.println("KO");
 #endif
   }
-  u8g2.setCursor(15, 35);
-  u8g2.print("Init I/O Exp. 1 : ");
 #ifdef DEBUG
   Serial.print("Init I/O Exp. 1 : ");
 #endif
-  if (pcf8574_1.begin()) {
-    u8g2.print("OK");
+  okExp1 = pcf8574_1.begin();
+  if (okExp1) {
 #ifdef DEBUG
     Serial.println("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.println("KO");
@@ -417,118 +446,112 @@ void initialisation() {
   pcf8574_1.write(XTOF6, HIGH);
   ToF6.init(true);
   ToF6.setAddress((uint8_t)0x1B);
-  u8g2.setCursor(15, 45);
-  u8g2.print("TOF1 : ");
 #ifdef DEBUG
   Serial.print("Init TOF 1 : ");
 #endif
   ToF1.setTimeout(500);
-  if (ToF1.init()) {
+  okTOF1 = ToF1.init();
+  if (okTOF1) {
     ToF1.startContinuous();
-    u8g2.print("OK");
 #ifdef DEBUG
     Serial.print("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.print("KO");
 #endif
   }
-  u8g2.print("    2 : ");
 #ifdef DEBUG
   Serial.print("   |   Init TOF 2 : ");
 #endif
   ToF2.setTimeout(500);
-  if (ToF2.init()) {
+  okTOF2 = ToF2.init();
+  if (okTOF2) {
     ToF2.startContinuous();
-    u8g2.print("OK");
 #ifdef DEBUG
     Serial.print("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.print("KO");
 #endif
   }
-  u8g2.setCursor(15, 55);
-  u8g2.print("TOF3 : ");
 #ifdef DEBUG
   Serial.print("   |   Init TOF 3 : ");
 #endif
   ToF3.setTimeout(500);
-  if (ToF3.init()) {
+  okTOF3 = ToF3.init();
+  if (okTOF3) {
     ToF3.startContinuous();
-    u8g2.print("OK");
 #ifdef DEBUG
     Serial.print("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.print("KO");
 #endif
   }
-  u8g2.print("    4 : ");
 #ifdef DEBUG
   Serial.print("   |   Init TOF 4 : ");
 #endif
   ToF4.setTimeout(500);
-  if (ToF4.init()) {
+  okTOF4 = ToF4.init();
+  if (okTOF4) {
     ToF4.startContinuous();
-    u8g2.print("OK");
 #ifdef DEBUG
     Serial.print("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.print("KO");
 #endif
   }
-  u8g2.setCursor(15, 65);
-  u8g2.print("TOF5 : ");
 #ifdef DEBUG
   Serial.print("   |   Init TOF 5 : ");
 #endif
   ToF5.setTimeout(500);
-  if (ToF5.init()) {
+  okTOF5 = ToF5.init();
+  if (okTOF5) {
     ToF5.startContinuous();
-    u8g2.print("OK");
 #ifdef DEBUG
     Serial.print("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.print("KO");
 #endif
   }
-  u8g2.print("    6 : ");
 #ifdef DEBUG
   Serial.print("   |   Init TOF 6 : ");
 #endif
   ToF6.setTimeout(500);
-  if (ToF6.init()) {
+  okTOF6 = ToF6.init();
+  if (okTOF6) {
     ToF6.startContinuous();
-    u8g2.print("OK");
 #ifdef DEBUG
     Serial.println("OK");
 #endif
   } else {
-    u8g2.print("KO");
     flagInit = false;
 #ifdef DEBUG
     Serial.println("KO");
 #endif
   }
-  u8g2.sendBuffer();
+  // Sur l'écran de 128 px (V1a/V1b : 16 caractères par ligne), les lignes sont raccourcies
+  const bool petit = petitEcran();
+  char ligne1[24], ligne2[24], ligne3[24], ligne4[24], ligne5[24];
+  snprintf(ligne1, sizeof ligne1, petit ? "Exp. 0 : %s" : "Init I/O Exp. 0 : %s", etat(okExp0));
+  snprintf(ligne2, sizeof ligne2, petit ? "Exp. 1 : %s" : "Init I/O Exp. 1 : %s", etat(okExp1));
+  snprintf(ligne3, sizeof ligne3, petit ? "TOF1:%s  2:%s" : "TOF1 : %s  2 : %s", etat(okTOF1), etat(okTOF2));
+  snprintf(ligne4, sizeof ligne4, petit ? "TOF3:%s  4:%s" : "TOF3 : %s  4 : %s", etat(okTOF3), etat(okTOF4));
+  snprintf(ligne5, sizeof ligne5, petit ? "TOF5:%s  6:%s" : "TOF5 : %s  6 : %s", etat(okTOF5), etat(okTOF6));
+  const char* lignes[] = { "Initialisation", ligne1, ligne2, ligne3, ligne4, ligne5 };
+  afficheLignes(lignes, 6, -1);
   strip.begin();            // initialisation Stick Leds
   strip.show();             // on éteind toutes les LEDs
   strip.setBrightness(50);  // éclairement 20% (max = 255)
@@ -563,19 +586,33 @@ void rainbow(int wait) {
 }
 // ------- fin de la fonction effet arc en ciel sur le stick de LEDs  : -----
 
+// ----------- début des fonctions d'affichage du Menu ---------
+// Le menu principal, avec la fonction numéro "selection" dans une box
+void afficheMenu(int8_t selection) {
+  const char* fonctions[] = { "BLE", "Deplacement", "TOF", "Sonar", "IMU" };
+  afficheLignes(fonctions, 5, selection);
+}
+
+// Niveau d'un bouton du D-PAD (LOW = appuyé) ; HIGH si le GPIO expander ne répond pas
+uint8_t niveauBouton(uint8_t bouton) {
+  if (mcp == nullptr) return HIGH;
+  return mcp->getLevel(bouton);
+}
+// ----------- fin des fonctions d'affichage du Menu ---------
+
 // ----------- début de la fonction Menu ---------
 void menu() {
   // #ifdef DEBUG
   //   Serial.print("position Menu = ");
   //   Serial.println(posMenu);
   // #endif
-  uint8_t up = mcp.getLevel(MCP23009_BTN_UP);
+  uint8_t up = niveauBouton(MCP23009_BTN_UP);
   if (!up) flagUp = true;
-  uint8_t down = mcp.getLevel(MCP23009_BTN_DOWN);
+  uint8_t down = niveauBouton(MCP23009_BTN_DOWN);
   if (!down) flagDown = true;
-  uint8_t left = mcp.getLevel(MCP23009_BTN_LEFT);
+  uint8_t left = niveauBouton(MCP23009_BTN_LEFT);
   if (!left) flagValid = true;  // validation de la fonction dans le menu
-  uint8_t right = mcp.getLevel(MCP23009_BTN_RIGHT);
+  uint8_t right = niveauBouton(MCP23009_BTN_RIGHT);
   if (!right) flagValid = true;  // validation de la fonction dans le menu
   if (flagUp) {
     posMenu--;
@@ -603,19 +640,7 @@ void menu() {
       }
       if (flagMenu) flagAffiche = false;
       if (!flagAffiche) {
-        u8g2.clearBuffer();
-        u8g2.setFont(u8g2_font_ncenB10_tf);
-        u8g2.setFontMode(1);
-        u8g2.setDrawColor(1);                 // couleur box blanche
-        u8g2.drawBox(13, 9, 35, 14);          // dessin de la box
-        u8g2.setDrawColor(0);                 // couleur texte noir
-        u8g2.drawStr(15, 22, "BLE");          // texte
-        u8g2.setDrawColor(1);                 // couleur texte blanc
-        u8g2.drawStr(15, 39, "Deplacement");  // texte
-        u8g2.drawStr(15, 56, "TOF");          // texte
-        u8g2.drawStr(15, 73, "Sonar");        // texte
-        u8g2.drawStr(15, 90, "IMU");          // texte
-        u8g2.sendBuffer();
+        afficheMenu(0);  // menu avec la fonction 0 dans la box
         flagAffiche = true;
         flagMenu = false;
       }
@@ -628,19 +653,7 @@ void menu() {
 #endif
       }
       if (!flagAffiche) {
-        u8g2.clearBuffer();
-        u8g2.setFont(u8g2_font_ncenB10_tf);
-        u8g2.setFontMode(1);
-        u8g2.setDrawColor(1);  // couleur box blanche
-        u8g2.drawStr(15, 22, "BLE");
-        u8g2.drawBox(13, 27, 106, 16);  // dessin de la box
-        u8g2.setDrawColor(0);           // couleur texte noir
-        u8g2.drawStr(15, 39, "Deplacement");
-        u8g2.setDrawColor(1);           // couleur texte blanc
-        u8g2.drawStr(15, 56, "TOF");    // texte
-        u8g2.drawStr(15, 73, "Sonar");  // texte
-        u8g2.drawStr(15, 90, "IMU");    // texte
-        u8g2.sendBuffer();
+        afficheMenu(1);  // menu avec la fonction 1 dans la box
         flagAffiche = true;
       }
       break;
@@ -652,18 +665,7 @@ void menu() {
 #endif
       }
       if (!flagAffiche) {
-        u8g2.clearBuffer();
-        u8g2.setFontMode(1);
-        u8g2.setDrawColor(1);  // couleur box blanche
-        u8g2.drawStr(15, 22, "BLE");
-        u8g2.drawStr(15, 39, "Deplacement");
-        u8g2.drawBox(13, 44, 35, 14);   // dessin de la box
-        u8g2.setDrawColor(0);           // couleur texte noir
-        u8g2.drawStr(15, 56, "TOF");    // texte
-        u8g2.setDrawColor(1);           // couleur texte blanc
-        u8g2.drawStr(15, 73, "Sonar");  // texte
-        u8g2.drawStr(15, 90, "IMU");    // texte
-        u8g2.sendBuffer();
+        afficheMenu(2);  // menu avec la fonction 2 dans la box
         flagAffiche = true;
       }
       break;
@@ -675,19 +677,7 @@ void menu() {
         sonar();
       }
       if (!flagAffiche) {
-        u8g2.clearBuffer();
-        u8g2.setFont(u8g2_font_ncenB10_tf);
-        u8g2.setFontMode(1);
-        u8g2.setDrawColor(1);  // couleur texte et box blanc
-        u8g2.drawStr(15, 22, "BLE");
-        u8g2.drawStr(15, 39, "Deplacement");
-        u8g2.drawStr(15, 56, "TOF");    // texte
-        u8g2.drawBox(13, 61, 50, 14);   // dessin de la box
-        u8g2.setDrawColor(0);           // couleur texte noir
-        u8g2.drawStr(15, 73, "Sonar");  // texte
-        u8g2.setDrawColor(1);           // couleur texte blanc
-        u8g2.drawStr(15, 90, "IMU");    // texte
-        u8g2.sendBuffer();
+        afficheMenu(3);  // menu avec la fonction 3 dans la box
         flagAffiche = true;
       }
       break;
@@ -699,19 +689,7 @@ void menu() {
 #endif
       }
       if (!flagAffiche) {
-        u8g2.clearBuffer();
-        u8g2.setFont(u8g2_font_ncenB10_tf);
-        u8g2.setFontMode(1);
-        u8g2.setDrawColor(1);  // couleur texte et box blanc
-        u8g2.drawStr(15, 22, "BLE");
-        u8g2.drawStr(15, 39, "Deplacement");
-        u8g2.drawStr(15, 56, "TOF");    // texte
-        u8g2.drawStr(15, 73, "Sonar");  // texte
-        u8g2.drawBox(13, 78, 35, 14);   // dessin de la box
-        u8g2.setDrawColor(0);           // couleur texte noir
-        u8g2.drawStr(15, 90, "IMU");    // texte
-        u8g2.setDrawColor(1);           // couleur texte blanc
-        u8g2.sendBuffer();
+        afficheMenu(4);  // menu avec la fonction 4 dans la box
         flagAffiche = true;
       }
       break;
@@ -957,144 +935,119 @@ void affCO() {
   Serial.print(compt_CO_AVG);
   Serial.print("   |   Codeur ARG : ");
   Serial.println(compt_CO_ARG);
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_helvB08_tr);
-  u8g2.setCursor(15, 20);
-  u8g2.print("CO AVD = ");
-  u8g2.print(compt_CO_AVD);
-  u8g2.print("   ");
-  u8g2.setCursor(15, 30);
-  u8g2.print("CO ARD = ");
-  u8g2.print(compt_CO_ARD);
-  u8g2.print("   ");
-  u8g2.setCursor(15, 40);
-  u8g2.print("CO AVG = ");
-  u8g2.print(compt_CO_AVG);
-  u8g2.print("   ");
-  u8g2.setCursor(15, 50);
-  u8g2.print("CO ARG = ");
-  u8g2.print(compt_CO_ARG);
-  u8g2.print("   ");
-  u8g2.sendBuffer();
+  char ligne1[16], ligne2[16], ligne3[16], ligne4[16];
+  snprintf(ligne1, sizeof ligne1, "CO AVD = %u", compt_CO_AVD);
+  snprintf(ligne2, sizeof ligne2, "CO ARD = %u", compt_CO_ARD);
+  snprintf(ligne3, sizeof ligne3, "CO AVG = %u", compt_CO_AVG);
+  snprintf(ligne4, sizeof ligne4, "CO ARG = %u", compt_CO_ARG);
+  const char* lignes[] = { ligne1, ligne2, ligne3, ligne4 };
+  afficheLignes(lignes, 4, -1);
 }
 //--------------- fin de la fonction affichage codeurs  : ---------
 
 //--------------- début de la fonction mesure TOFs : ----------------
+// Une ligne de l'écran TOF : "TOF Av. D : 123 mm" ; ">2000" au-delà de 2000 mm
+// si "limite" est vrai, "TIMEOUT" à la place de la mesure si le TOF n'a pas répondu.
+// Sur l'écran de 128 px (V1a/V1b), la ligne perd "TOF " et " mm" : "Av. D : 123".
+void ligneTOF(char* ligne, size_t taille, const char* nom, uint16_t mesure, bool limite, bool timeout) {
+  const char* unite = " mm";
+  if (petitEcran()) {
+    nom += 4;  // "TOF Av. D" -> "Av. D"
+    unite = "";
+  }
+  if (timeout) {
+    snprintf(ligne, taille, "%s : TIMEOUT", nom);
+  } else if (limite && mesure > 2000) {
+    snprintf(ligne, taille, "%s : >2000%s", nom, unite);
+  } else {
+    snprintf(ligne, taille, "%s : %u%s", nom, mesure, unite);
+  }
+}
+
 void mesureTOF() {
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_ncenB08_tr);
-  u8g2.setCursor(10, 30);
+  char ligne1[24], ligne2[24], ligne3[24], ligne4[24], ligne5[24], ligne6[24];
+  char* lignesTOF[] = { ligne1, ligne2, ligne3, ligne4, ligne5, ligne6 };
+  bool timeout;
   uint16_t mesTOF1 = ((ToF1.readRangeContinuousMillimeters()) - CorrectionVideD);
-  u8g2.print("TOF Vide D:         ");
-  u8g2.setCursor(80, 30);
-  u8g2.print(mesTOF1);
-  u8g2.println(" mm   ");
 #ifdef DEBUG
   Serial.print("TOF Vide D = ");
   Serial.print(mesTOF1);
   Serial.print(" mm");
 #endif
-  if (ToF1.timeoutOccurred()) {
-    u8g2.println(" TIMEOUT");
+  timeout = ToF1.timeoutOccurred();
+  ligneTOF(lignesTOF[0], sizeof ligne1, "TOF Vide D", mesTOF1, false, timeout);
+  if (timeout) {
 #ifdef DEBUG
     Serial.println(" TIMEOUT");
 #endif
   }
-  u8g2.setCursor(10, 40);
   uint16_t mesTOF2 = ((ToF2.readRangeContinuousMillimeters()) - CorrectionVideG);
-  u8g2.print("TOF Vide G:          ");
-  u8g2.setCursor(80, 40);
-  u8g2.print(mesTOF2);
-  u8g2.println(" mm   ");
 #ifdef DEBUG
   Serial.print("   |   TOF Vide G = ");
   Serial.print(mesTOF2);
   Serial.print(" mm");
 #endif
-  if (ToF2.timeoutOccurred()) {
-    u8g2.println(" TIMEOUT");
+  timeout = ToF2.timeoutOccurred();
+  ligneTOF(lignesTOF[1], sizeof ligne1, "TOF Vide G", mesTOF2, false, timeout);
+  if (timeout) {
 #ifdef DEBUG
     Serial.println(" TIMEOUT");
 #endif
   }
-  u8g2.setCursor(10, 50);
   uint16_t mesTOF3 = ((ToF3.readRangeContinuousMillimeters()) - CorrectionAvD);
-  u8g2.print("TOF Av.   D :        ");
-  u8g2.setCursor(80, 50);
-  if (mesTOF3 > 2000) {
-    u8g2.print(">2000");
-  } else u8g2.print(mesTOF3);
-  u8g2.println(" mm   ");
 #ifdef DEBUG
   Serial.print("   |   TOF Av.  D = ");
   Serial.print(mesTOF3);
   Serial.print(" mm");
 #endif
-  if (ToF3.timeoutOccurred()) {
-    u8g2.println(" TIMEOUT");
+  timeout = ToF3.timeoutOccurred();
+  ligneTOF(lignesTOF[2], sizeof ligne1, "TOF Av. D", mesTOF3, true, timeout);
+  if (timeout) {
 #ifdef DEBUG
     Serial.println(" TIMEOUT");
 #endif
   }
-  u8g2.setCursor(10, 60);
   uint16_t mesTOF4 = ((ToF4.readRangeContinuousMillimeters()) - CorrectionAvG);
-  u8g2.print("TOF Av.   G :         ");
-  u8g2.setCursor(80, 60);
-  if (mesTOF4 > 2000) {
-    u8g2.print(">2000");
-  } else u8g2.print(mesTOF4);
-  u8g2.println(" mm   ");
 #ifdef DEBUG
   Serial.print("   |   TOF Av.  G = ");
   Serial.print(mesTOF4);
   Serial.print(" mm");
 #endif
-  if (ToF4.timeoutOccurred()) {
-    u8g2.println(" TIMEOUT");
+  timeout = ToF4.timeoutOccurred();
+  ligneTOF(lignesTOF[3], sizeof ligne1, "TOF Av. G", mesTOF4, true, timeout);
+  if (timeout) {
 #ifdef DEBUG
     Serial.println(" TIMEOUT");
 #endif
   }
-  u8g2.setCursor(10, 70);
   uint16_t mesTOF5 = ((ToF5.readRangeContinuousMillimeters()) - CorrectionArrD);
-  u8g2.print("TOF Arr   D :        ");
-  u8g2.setCursor(80, 70);
-  if (mesTOF5 > 2000) {
-    u8g2.print(">2000");
-  } else u8g2.print(mesTOF5);
-  u8g2.println(" mm   ");
 #ifdef DEBUG
   Serial.print("   |   TOF Arr  D = ");
   Serial.print(mesTOF5);
   Serial.print(" mm");
 #endif
-  if (ToF5.timeoutOccurred()) {
-    u8g2.println(" TIMEOUT");
+  timeout = ToF5.timeoutOccurred();
+  ligneTOF(lignesTOF[4], sizeof ligne1, "TOF Arr D", mesTOF5, true, timeout);
+  if (timeout) {
 #ifdef DEBUG
     Serial.println(" TIMEOUT");
 #endif
   }
-  u8g2.setCursor(10, 80);
   uint16_t mesTOF6 = ((ToF6.readRangeContinuousMillimeters()) - CorrectionArrG);
-  u8g2.print("TOF Arr   G :         ");
-  u8g2.setCursor(80, 80);
-  if (mesTOF6 > 2000) {
-    u8g2.print(">2000");
-  } else u8g2.print(mesTOF6);
-  u8g2.println(" mm   ");
 #ifdef DEBUG
   Serial.print("   |   TOF Arr  G = ");
   Serial.print(mesTOF6);
   Serial.println(" mm");
 #endif
-  if (ToF6.timeoutOccurred()) {
-    u8g2.println(" TIMEOUT");
+  timeout = ToF6.timeoutOccurred();
+  ligneTOF(lignesTOF[5], sizeof ligne1, "TOF Arr G", mesTOF6, true, timeout);
+  if (timeout) {
 #ifdef DEBUG
     Serial.println(" TIMEOUT");
 #endif
   }
   delay(200);
-  u8g2.sendBuffer();
+  afficheLignes(lignesTOF, 6, -1);
 }
 //------------------ fin de la fonction mesure TOFs : ---------------------
 
@@ -1132,70 +1085,51 @@ void mesureUS(uint8_t angle) {
   Serial.print(distance);
   Serial.println("cm");
 #endif
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_helvB08_tr);
-  u8g2.setCursor(15, 20);
-  u8g2.print("Sonar");
-  u8g2.setCursor(15, 40);
-  u8g2.print("Angle = ");
-  u8g2.print(angle);
-  u8g2.print(" deg.");
-  u8g2.setCursor(15, 50);
-  u8g2.print("US = ");
-  u8g2.print(distance);
-  u8g2.print(" cm");
-  u8g2.sendBuffer();
+  char ligneAngle[24], ligneUS[24];
+  snprintf(ligneAngle, sizeof ligneAngle, "Angle = %u deg.", angle);
+  snprintf(ligneUS, sizeof ligneUS, "US = %ld cm", distance);
+  const char* lignes[] = { "Sonar", "", ligneAngle, ligneUS };
+  afficheLignes(lignes, 4, -1);
 }
 
 //--------------- fin de la fonction sonar : ----------------
 
 //--------------- début de la fonction IMU : ----------------
+// Une ligne de l'écran IMU : la valeur en millièmes (mg ou mdps), "--" si l'IMU ne répond pas
+void ligneIMU(char* ligne, size_t taille, const char* nom, float valeur) {
+  if (isnan(valeur)) {
+    snprintf(ligne, taille, "%s = --", nom);
+  } else {
+    snprintf(ligne, taille, "%s = %ld", nom, (long)lroundf(valeur * 1000.0f));
+  }
+}
+
 void IMU() {
 #ifdef DEBUG
   Serial.println("IMU");
 #endif
-  AccGyr.Get_X_Axes(accelerometer);
-  AccGyr.Get_G_Axes(gyroscope);
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_helvB08_tr);
-  u8g2.setCursor(15, 10);
-  u8g2.print("Acc(x) = ");
-  u8g2.print(accelerometer[0]);
-  u8g2.print("       ");
-  u8g2.setCursor(15, 20);
-  u8g2.print("Acc(y) = ");
-  u8g2.print(accelerometer[1]);
-  u8g2.print("       ");
-  u8g2.setCursor(15, 30);
-  u8g2.print("Acc(z) = ");
-  u8g2.print(accelerometer[2]);
-  u8g2.print("       ");
-  u8g2.setCursor(15, 45);
-  u8g2.print("Gyr(x) = ");
-  u8g2.print(gyroscope[0]);
-  u8g2.print("       ");
-  u8g2.setCursor(15, 55);
-  u8g2.print("Gyr(y) = ");
-  u8g2.print(gyroscope[1]);
-  u8g2.print("       ");
-  u8g2.setCursor(15, 65);
-  u8g2.print("Gyr(z) = ");
-  u8g2.print(gyroscope[2]);
-  u8g2.print("       ");
-  u8g2.sendBuffer();
+  const SteamiVector accelerometer = accelero.read();  // en g
+  const SteamiVector gyroscope = gyro.read();          // en degrés par seconde
+  char accX[20], accY[20], accZ[20], gyrX[20], gyrY[20], gyrZ[20];
+  ligneIMU(accX, sizeof accX, "Acc(x)", accelerometer.x);  // en mg
+  ligneIMU(accY, sizeof accY, "Acc(y)", accelerometer.y);
+  ligneIMU(accZ, sizeof accZ, "Acc(z)", accelerometer.z);
+  ligneIMU(gyrX, sizeof gyrX, "Gyr(x)", gyroscope.x);  // en mdps
+  ligneIMU(gyrY, sizeof gyrY, "Gyr(y)", gyroscope.y);
+  ligneIMU(gyrZ, sizeof gyrZ, "Gyr(z)", gyroscope.z);
+  const char* lignes[] = { accX, accY, accZ, "", gyrX, gyrY, gyrZ };
+  afficheLignes(lignes, 7, -1);
 #ifdef DEBUG
-  Serial.print("Acc(x) = ");
-  Serial.print(accelerometer[0]);
-  Serial.print("  |  Acc(y) = ");
-  Serial.print(accelerometer[1]);
-  Serial.print("  |  Acc(z) = ");
-  Serial.println(accelerometer[2]);
-  Serial.print("Gyr(x) = ");
-  Serial.print(gyroscope[0]);
-  Serial.print("  |  Gyr(y) = ");
-  Serial.print(gyroscope[1]);
-  Serial.print("  |  Gyr(z) = ");
-  Serial.println(gyroscope[2]);
+  Serial.print(accX);
+  Serial.print("  |  ");
+  Serial.print(accY);
+  Serial.print("  |  ");
+  Serial.println(accZ);
+  Serial.print(gyrX);
+  Serial.print("  |  ");
+  Serial.print(gyrY);
+  Serial.print("  |  ");
+  Serial.println(gyrZ);
 #endif
 }
 //--------------- fin de la fonction IMU : ----------------
@@ -1204,10 +1138,7 @@ void IMU() {
 //----------------------- début des fonctions BLE  : ---------------------
 
 void initBLE() {
-  u8g2.setCursor(15, 70);
-  u8g2.print("BLE   : ");
   if (BLE.begin()) {
-    u8g2.print("OK");
     BLE.setLocalName("Robot_IA_4x4");
     BLE.setAdvertisedService(remoteService);
     remoteService.addCharacteristic(rxCharacteristic);
@@ -1217,16 +1148,12 @@ void initBLE() {
     rxCharacteristic.setEventHandler(BLEWritten, rxCharacteristicWritten);
     rxCharacteristic.setValue("");
     BLE.advertise();
-    u8g2.clearBuffer();
-    u8g2.setFontMode(1);
-    u8g2.setDrawColor(1);  // couleur textes blancs
-    u8g2.setFont(u8g2_font_ncenB10_tr);
-    u8g2.drawStr(50, 40, "BLE");
-    u8g2.drawStr(35, 60, "Attente");
-    u8g2.drawStr(25, 80, "connexion");
-    u8g2.sendBuffer();
+    const char* lignes[] = { "BLE", "Attente", "connexion" };
+    afficheLignes(lignes, 3, -1);
   } else {
-    u8g2.print("KO");
+    // Sur V1c, BLE.begin() échoue si la pile radio du second cœur n'est pas installée
+    const char* lignes[] = { "BLE   : KO" };
+    afficheLignes(lignes, 1, -1);
   }
 }
 
@@ -1236,13 +1163,8 @@ void blePeripheralConnectHandler(BLEDevice central) {
   millisBLE = millis();
   flagBLEconect = true;
   flagLEDconnexion = true;
-  u8g2.clearBuffer();
-  u8g2.setFontMode(1);
-  u8g2.setDrawColor(1);  // couleur textes blancs
-  u8g2.setFont(u8g2_font_ncenB10_tr);
-  u8g2.drawStr(50, 50, "BLE");
-  u8g2.drawStr(10, 70, "Connexion OK");
-  u8g2.sendBuffer();
+  const char* lignes[] = { "BLE", "Connexion OK" };
+  afficheLignes(lignes, 2, -1);
 #ifdef DEBUG
   Serial.print("Connected event, central MAC : ");
   Serial.println(central.address());
@@ -1255,14 +1177,8 @@ void blePeripheralDisconnectHandler(BLEDevice central) {
   digitalWrite(LEDB, LOW);
   flagBLEconect = false;
   flagLEDconnexion = false;
-  u8g2.clearBuffer();
-  u8g2.setFontMode(1);
-  u8g2.setDrawColor(1);  // couleur textes blancs
-  u8g2.setFont(u8g2_font_ncenB10_tr);
-  u8g2.drawStr(50, 40, "BLE");
-  u8g2.drawStr(35, 60, "Attente");
-  u8g2.drawStr(25, 80, "connexion");
-  u8g2.sendBuffer();
+  const char* lignes[] = { "BLE", "Attente", "connexion" };
+  afficheLignes(lignes, 3, -1);
 #ifdef DEBUG
   Serial.print("Disconnected event, central MAC : ");
   Serial.println(central.address());

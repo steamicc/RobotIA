@@ -2,7 +2,11 @@
 #define LEDG PC11   // LED Verte
 #define LEDB PC10   // LED Bleue
 
-HardwareSerial JacdacSerial(PB7, PB6); 
+#ifdef ARDUINO_API_VERSION  // core STM32 3.x (celui qu'installe l'Arduino IDE) : la classe s'appelle Uart
+Uart JacdacSerial(PB7, PB6);
+#else                       // core STM32 2.x
+HardwareSerial JacdacSerial(PB7, PB6);
+#endif
 
 void setup() {
   // On garde la connexion PC pour voir le texte
