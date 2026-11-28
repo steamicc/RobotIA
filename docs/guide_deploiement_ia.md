@@ -313,7 +313,11 @@ Voici l’extrait de code à intégrer dans le programme principal du robot. *(l
 Au tout début du code, dans les includes : 
 
 ```arduino
+#ifdef ARDUINO_API_VERSION  // core STM32 3.x (celui qu'installe l'Arduino IDE) : la classe s'appelle Uart
+Uart JacdacSerial(PB7, PB6); //déclaration du serial jacdac
+#else                       // core STM32 2.x
 HardwareSerial JacdacSerial(PB7, PB6); //déclaration du serial jacdac avec la commande hardwareSerial qui le permet
+#endif
 ```
 
  Dans le void setup, ajoutez la ligne suivante :
