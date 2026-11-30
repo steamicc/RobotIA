@@ -36,3 +36,14 @@ Ce dépôt est structuré pour une prise en main rapide et une séparation clair
    Il fonctionne sur les cartes STeaMi V1a, V1b et V1c. Bibliothèques à installer avec le gestionnaire de bibliothèques de l'Arduino IDE : `STeaMi` (écran, boutons et IMU de la carte), `STM32duinoBLE`, `PCF8574` (Rob Tillaart), `VL53L0X` (Pololu), `Adafruit NeoPixel` et `STM32_TimerInterrupt`.
 5. Connectez la broche `P4` et le `GND` de la caméra au port Jacdac du robot.
 6. Allumez le robot et placez un panneau devant la caméra !
+
+## Licence
+
+Le **code** du dépôt (`src/` et `tests/`) est distribué sous la [licence publique générale GNU v3 ou ultérieure](LICENSE) (`GPL-3.0-or-later`), comme les bibliothèques STeaMi.
+
+Cette licence ne couvre pas le reste du dépôt :
+
+* **Modèle (`models/network_hybride.tflite`)** : il est affiné à partir des poids pré-entraînés `yolov8n.pt` d'Ultralytics (cellule d'entraînement de [`models/YOLOv8.ipynb`](./models/YOLOv8.ipynb)). Ces poids sont publiés sous licence AGPL-3.0 ([ultralytics/assets](https://github.com/ultralytics/assets)), comme la bibliothèque `ultralytics` utilisée par le notebook ([LICENSE](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)). La licence du modèle reste à confirmer au regard de cette origine et de celle du jeu de données.
+* **Notebook (`models/YOLOv8.ipynb`)** : licence à confirmer ; il s'appuie sur la bibliothèque `ultralytics` (AGPL-3.0).
+* **Jeu de données** : images issues de [GTSRB](https://www.kaggle.com/datasets/meowmeowmeowmeowmeow/gtsrb-german-traffic-sign) et de photos du projet, annotées sur Roboflow (voir le [guide de déploiement](./docs/guide_deploiement_ia.md)) ; il n'est pas dans ce dépôt et sa licence reste à confirmer.
+* **Documents (`docs/`)** : guides, photos et captures d'écran ; licence à confirmer.
