@@ -6,7 +6,7 @@ Ce dossier contient des codes de validation (Proof of Concept) permettant de tes
 
 Ces scripts permettent de s'assurer que le port Jacdac des cartes STeaMi fonctionne correctement pour transmettre des données série brutes, en utilisant la fonction `setHalfDuplex()`.
 
-* **Fichiers :** 
+* **Fichiers :**
   * `steami_jacdac_tx.ino` (Carte émettrice)
   * `steami_jacdac_rx.ino` (Carte réceptrice)
 * **Câblage :** Relier directement le port Jacdac de la carte A au port Jacdac de la carte B à l'aide d'un câble standard (GND, DATA, VCC).
@@ -16,7 +16,7 @@ Ces scripts permettent de s'assurer que le port Jacdac des cartes STeaMi fonctio
 
 Ce script est conçu pour tester la réception des ordres de la caméra OpenMV par un microcontrôleur STM32 classique. Il prouve que le projet n'est pas strictement dépendant de la carte STeaMi et peut être adapté à d'autres robots basés sur l'écosystème STM32.
 
-* **Fichier :** 
+* **Fichier :**
   * `stm32_uart_rx.ino` (Code Arduino pour STM32 générique)
 * **Câblage :** Relier la broche de transmission (TX / P4) de la caméra à la broche de réception (RX) de la carte STM32. Relier impérativement les masses (GND) entre elles.
 * **Usage :** Flasher la carte STM32 avec le code, placer un panneau devant la caméra OpenMV, et vérifier sur le moniteur série de la STM32 que les prédictions (V, I, S) sont correctement interprétées.

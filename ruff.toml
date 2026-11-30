@@ -1,0 +1,6 @@
+# Configuration de ruff (version épinglée dans .github/workflows/ci.yml).
+# Règles par défaut de ruff ; seules les exceptions ci-dessous sont ajoutées.
+
+# Carnet Colab d'entraînement du modèle : il ne tourne ni sur la caméra ni sur
+# le robot, et le reformater réécrirait tout son JSON.
+extend-exclude = ["models/YOLOv8.ipynb"]
