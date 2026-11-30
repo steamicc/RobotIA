@@ -1,0 +1,20 @@
+# Dependabot : mises à jour de versions mensuelles, une PR groupée par
+# écosystème, en plus des correctifs de sécurité activés dans les réglages du
+# dépôt. Rien n'est fusionné automatiquement : chaque PR est relue à la main.
+# Commit et titre : « chore(deps): bump … ».
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    ignore:
+      # Une version majeure d'action se monte à la main, une PR par action.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
