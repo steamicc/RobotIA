@@ -41,9 +41,14 @@ Ce dépôt est structuré pour une prise en main rapide et une séparation clair
 
 Le **code** du dépôt (`src/` et `tests/`) est distribué sous la [licence publique générale GNU v3 ou ultérieure](LICENSE) (`GPL-3.0-or-later`), comme les bibliothèques STeaMi.
 
-Cette licence ne couvre pas le reste du dépôt :
+Les **documents** (`docs/` : guides en Markdown, photos et captures du projet) sont distribués sous licence [Creative Commons Attribution - Partage dans les mêmes conditions 4.0 International](LICENSE-CC-BY-SA-4.0) (CC BY-SA 4.0), comme le [wiki STeaMi](https://wiki.steami.cc). Ne sont pas concernées les images de `docs/images/` qui reproduisent le contenu de tiers ; elles restent soumises aux droits de leurs auteurs :
+
+* `imA.png`, `imB.png`, `imC.png` et `image3.png` : images du jeu de données GTSRB ;
+* `imD.png` à `imH.png` : captures de l'interface de Roboflow (`imG.png` et `imH.png` montrent aussi des images GTSRB) ;
+* `imI.png` et `imJ.png` : captures de l'interface d'OpenMV IDE.
+
+Le reste du dépôt n'est couvert par aucune de ces deux licences :
 
 * **Modèle (`models/network_hybride.tflite`)** : il est affiné à partir des poids pré-entraînés `yolov8n.pt` d'Ultralytics (cellule d'entraînement de [`models/YOLOv8.ipynb`](./models/YOLOv8.ipynb)). Ces poids sont publiés sous licence AGPL-3.0 ([ultralytics/assets](https://github.com/ultralytics/assets)), comme la bibliothèque `ultralytics` utilisée par le notebook ([LICENSE](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)). La licence du modèle reste à confirmer au regard de cette origine et de celle du jeu de données.
 * **Notebook (`models/YOLOv8.ipynb`)** : licence à confirmer ; il s'appuie sur la bibliothèque `ultralytics` (AGPL-3.0).
 * **Jeu de données** : images issues de [GTSRB](https://www.kaggle.com/datasets/meowmeowmeowmeowmeow/gtsrb-german-traffic-sign) et de photos du projet, annotées sur Roboflow (voir le [guide de déploiement](./docs/guide_deploiement_ia.md)) ; il n'est pas dans ce dépôt et sa licence reste à confirmer.
-* **Documents (`docs/`)** : guides, photos et captures d'écran ; licence à confirmer.
