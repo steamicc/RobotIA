@@ -1,28 +1,28 @@
 # Guide de déploiement : IA sur N6Cam OpenMV & Robot STeaMi
 
-Ce document détaille la marche à suivre pour entraîner un modèle de détection de panneaux, l’embarquer sur une caméra N6Cam de chez OpenMV et piloter un robot EdgeAI STeaMi en fonction des détections. 
+Ce document détaille la marche à suivre pour entraîner un modèle de détection de panneaux, l’embarquer sur une caméra N6Cam de chez OpenMV et piloter un robot EdgeAI STeaMi en fonction des détections.
 
-# Étape 1 : Conception de la base de données et entraînement du modèle.
+# Étape 1 : Conception de la base de données et entraînement du modèle
 
 ## 1.1 Préparation du dataset
 
 ### 1.1.1 Installation du GTSRB
 
-Afin de concevoir notre premier modèle, il est impératif d’avoir à notre disposition un dataset assez large et complet (qui contient des images nettes, proches, lointaines, altérées : de côté, dans le noir, floutées, etc.) afin de permettre à notre modèle par la suite d’avoir une meilleure précision. Pour cela, il a fallu chercher un dataset déjà bien connu et très fourni, le GTSRB (German traffic sign recognition benchmark) qu’il est possible de télécharger au lien suivant : https://www.kaggle.com/datasets/meowmeowmeowmeowmeow/gtsrb-german-traffic-sign 
+Afin de concevoir notre premier modèle, il est impératif d’avoir à notre disposition un dataset assez large et complet (qui contient des images nettes, proches, lointaines, altérées : de côté, dans le noir, floutées, etc.) afin de permettre à notre modèle par la suite d’avoir une meilleure précision. Pour cela, il a fallu chercher un dataset déjà bien connu et très fourni, le GTSRB (German traffic sign recognition benchmark) qu’il est possible de télécharger au lien suivant : <https://www.kaggle.com/datasets/meowmeowmeowmeowmeow/gtsrb-german-traffic-sign>
 
 Une fois le dataset téléchargé sous forme de zip, au nom ‘archive.zip’, décompresser le fichier et l’ouvrir pour en dévoiler l’intérieur :
 
 ![Dossier archive.zip décompressé du dataset GTSRB](images/imA.png)
 
-Dans le dossier “Meta” se trouvent les différents panneaux et leur numérotation dans cette database, par exemple le panneau numéroté 1 est celui de la signalisation d’une vitesse limitée à 30 km/h, le panneau stop est le numéro 14, etc. 
+Dans le dossier “Meta” se trouvent les différents panneaux et leur numérotation dans cette database, par exemple le panneau numéroté 1 est celui de la signalisation d’une vitesse limitée à 30 km/h, le panneau stop est le numéro 14, etc.
 
 ![Contenu du dossier Meta avec la numérotation des panneaux](images/imB.png)
 
-Le dossier « Train », quant à lui, contient toutes les images qui serviront à entrainer le modèle. Celles-ci sont rangées par id des panneaux (comme énoncé précédemment, le numéro 14 pour le panneau stop par exemple). C’est ce dossier qui va nous servir pour concevoir notre dataset et entraîner notre modèle. 
+Le dossier « Train », quant à lui, contient toutes les images qui serviront à entrainer le modèle. Celles-ci sont rangées par id des panneaux (comme énoncé précédemment, le numéro 14 pour le panneau stop par exemple). C’est ce dossier qui va nous servir pour concevoir notre dataset et entraîner notre modèle.
 
 !![Contenu du dossier Train classé par ID de panneaux](images/imC.png)
 
-Enfin, le dossier ‘Test’ ne nous servira pas ici, mais il peut être utile dans d’autres contextes pour avoir un dataset pour la phase de test du modèle, pour tirer des conclusions sur son fonctionnement. 
+Enfin, le dossier ‘Test’ ne nous servira pas ici, mais il peut être utile dans d’autres contextes pour avoir un dataset pour la phase de test du modèle, pour tirer des conclusions sur son fonctionnement.
 
 ### 1.1.2 Images situationnelles
 
@@ -38,11 +38,11 @@ Quelques exemples ci-dessous (une photo sombre, une de près, une penchée) :
 
 ### 1.1.3 Préparation sur Roboflow
 
-Après avoir créé un compte sur : https://roboflow.com/ Aller dans l’onglet dédié aux projets, puis cliquer sur new project (ou + Project).
+Après avoir créé un compte sur : <https://roboflow.com/> Aller dans l’onglet dédié aux projets, puis cliquer sur new project (ou + Project).
 
 ![Création d'un nouveau projet sur l'interface Roboflow](images/imD.png)
 
-La page suivante s’ouvrira, dans laquelle, sous la partie “Project Type”, sélectionnez Object Detection, puis appuyez sur create public project. 
+La page suivante s’ouvrira, dans laquelle, sous la partie “Project Type”, sélectionnez Object Detection, puis appuyez sur create public project.
 
 ![Sélection du type de projet Object Detection sur Roboflow](images/imE.png)
 
@@ -60,34 +60,34 @@ Cliquez ensuite sur **Download Dataset**, sélectionnez le format **YOLOv8** et 
 
 L'entraînement du modèle se fait sur Google Colab pour profiter de la puissance des cartes graphiques (GPU) gratuites.
 
-**Lien vers le Notebook Colab :**   https://colab.research.google.com/drive/1T4Z67SbC2c2ox-Oe9yR01T0YQhgN-zBn?usp=sharing
+**Lien vers le Notebook Colab :**   <https://colab.research.google.com/drive/1T4Z67SbC2c2ox-Oe9yR01T0YQhgN-zBn?usp=sharing>
 
 ### 1.2.1 Comment apprend notre modèle YOLOv8 ? (You Only Look Once)
 
 Il est facile de percevoir l'intelligence artificielle comme une "boîte noire magique". En réalité, le code Python de notre notebook suit une logique d'apprentissage très structurée.
 
-#### 1. Les fondations : les bibliothèques clés :
+#### 1. Les fondations : les bibliothèques clés
 
-Notre script repose principalement sur deux outils : 
+Notre script repose principalement sur deux outils :
 
-→ La bibliothèque Ultralytics (YOLO), qui est le moteur principal de notre modèle, contient toute l’architecture complexe du réseau de neurones YOLOv8, ce qui nous évite donc de devoir recoder le modèle à la main. 
-→ La bibliothèque PyTorch de calcul matriciel sur laquelle YOLO est construit, qui nous sert principalement à modifier certaines étapes du processus. 
+→ La bibliothèque Ultralytics (YOLO), qui est le moteur principal de notre modèle, contient toute l’architecture complexe du réseau de neurones YOLOv8, ce qui nous évite donc de devoir recoder le modèle à la main.
+→ La bibliothèque PyTorch de calcul matriciel sur laquelle YOLO est construit, qui nous sert principalement à modifier certaines étapes du processus.
 
 #### 2. Le transfer Learning : Ne pas partir de zéro
 
-Entraîner une IA à partir de rien nécessiterait des millions d’images et des semaines de calcul pour avoir de bons résultats. Pour contourner cela, notre code effectue deux actions. Dans un premier temps, il charge le “plan de construction” d’un modèle ultra-léger via YOLO(’yolov8n.yaml) (yolov8n comme “nano” en référence à la taille du modèle, adapté à l’embarqué). Et puis on y injecte des connaissances préalables en téléchargeant un modèle déjà entraîné sur des millions d’images (via model.load). Grâce à cela, il sait déjà reconnaître des formes, des contrastes, des bords et notre but sera donc simplement d’orienter cette connaissance existante vers nos panneaux de signalisation. 
+Entraîner une IA à partir de rien nécessiterait des millions d’images et des semaines de calcul pour avoir de bons résultats. Pour contourner cela, notre code effectue deux actions. Dans un premier temps, il charge le “plan de construction” d’un modèle ultra-léger via YOLO(’yolov8n.yaml) (yolov8n comme “nano” en référence à la taille du modèle, adapté à l’embarqué). Et puis on y injecte des connaissances préalables en téléchargeant un modèle déjà entraîné sur des millions d’images (via model.load). Grâce à cela, il sait déjà reconnaître des formes, des contrastes, des bords et notre but sera donc simplement d’orienter cette connaissance existante vers nos panneaux de signalisation.
 
 #### 3. Le lancement de l’entraînement
 
 L'apprentissage se lance via la commande model.train(…), il est défini par plusieurs paramètres :
 
-→ epochs = 100 : Le modèle va examiner l’intégralité de notre dataset 100 fois de suite. 
+→ epochs = 100 : Le modèle va examiner l’intégralité de notre dataset 100 fois de suite.
 → imgsz = 192 : les images sont dimensionnées en 192x192 pixels avant d’être analysées.
-→ batch = 16 : L’IA n’apprend pas image par image, mais par “parquets” de 16 pour accélérer le calcul. 
+→ batch = 16 : L’IA n’apprend pas image par image, mais par “parquets” de 16 pour accélérer le calcul.
 
-#### 4. Analyser les résultats :
+#### 4. Analyser les résultats
 
-Une fois les 100 époques terminées, le code génère automatiquement plusieurs graphiques pour nous prouver que le modèle a bien compris sa tâche. 
+Une fois les 100 époques terminées, le code génère automatiquement plusieurs graphiques pour nous prouver que le modèle a bien compris sa tâche.
 
 **Les courbes d'apprentissage (Loss & mAP) :** Le script affiche un graphique d'évolution (`results.png`). La courbe "Loss" (les erreurs) doit descendre, tandis que la courbe "mAP" (la précision) doit monter.
 
@@ -108,6 +108,7 @@ Maintenant que nous comprenons le fonctionnement général, il faut savoir que c
 Tout au long du projet, au fil des conceptions des modèles et des tests il a été découvert que la N6Cam gérait mal certaines fonctions mathématiques natives au YOLOv8 telles que SiLU ou encore depthToSpace, qui nécessitent alors d’être déléguées au CPU, ce qui provoquait des goulots d’étranglement qui faisaient crash le processus, ou donnaient de très mauvaises performances (1 à 2 fps). Il a donc fallut écraser cette fonction SiLU en passant par une fonction ReLU plus classique que le N6 sait gérer parfaitement. De plus l'entraînement est bridé à une taille d'image de `imgsz=192`. Cela correspond exactement à la fenêtre matérielle que la caméra capture, permettant de garder des FPS élevés tout en économisant la RAM. Enfin, la Quantification Hybride : Le modèle est converti en format TensorFlow Lite (`.tflite`). Pour dialoguer parfaitement avec l'écosystème OpenMV, le code force les *entrées* du modèle en nombres entiers (`tf.int8`) pour exploiter la vitesse pure du NPU, et les *sorties* en nombres à virgule (`tf.float32`) pour que la caméra puisse afficher les boîtes de détection sans crasher.
 
 ### 1.2.3 Comment utiliser le notebook ?
+
 ATTENTION, À CAUSE DES MISE À JOUR RÉCURRENTES DE GOOGLE COLAB LE NOTEBOOK POURRAIT NE PLUS FONCTIONNER AU MOMENT DE L'UTILISATION DE CELUI-CI.
 
 Même si ce code effectue des opérations complexes, il est conçu pour être utilisé de manière presque automatique.
@@ -116,7 +117,7 @@ Même si ce code effectue des opérations complexes, il est conçu pour être ut
 
 **Installation des bibliothèques :** Exécutez la toute première cellule de code (celle qui contient `!pip install...`). *Note importante :* Il arrive fréquemment que Colab ait besoin de redémarrer son environnement pour bien prendre en compte les nouvelles installations. Si un bouton "Restart session" (Redémarrer la session) apparaît à la fin de l'installation, cliquez dessus. Ensuite, **relancez cette même première cellule** pour vous assurer que tout est parfaitement chargé.
 
-**Connexion du dataset :** Dans la cellule suivante, remplacez les informations de la variable `rf = Roboflow(api_key="...")` par le bout de code de téléchargement que Roboflow vous a donné à l'étape 1.2. 
+**Connexion du dataset :** Dans la cellule suivante, remplacez les informations de la variable `rf = Roboflow(api_key="...")` par le bout de code de téléchargement que Roboflow vous a donné à l'étape 1.2.
 
 **Exécution complète :** Allez dans le menu supérieur et cliquez sur **Exécution** > **Tout exécuter**. L'entraînement prendra environ une dizaine/vingtaine de minutes selon la taille de votre dataset. À la fin de l'exécution, un fichier unique nommé `network_hybride.tflite` va se générer et se télécharger automatiquement sur votre ordinateur. **C'est le seul et unique fichier dont vous avez besoin pour la suite du projet. (revérifier que ça s’installe bien automatiquement sinon dire que normalement en lisant les alertes dans le terminal on peut voir où est le fichier à récupérer)**
 
@@ -135,11 +136,11 @@ La solution consiste à utiliser la mémoire morte de la caméra (ROMFS) et la t
 ### 2.2.1 Comment faire cela ?
 
 (cette étape peut nécessiter d'installer ST EDGE AI 4.0.0)
-→ Installez OpenMV IDE https://openmv.io/pages/download puis lancez l’application. (Ce tutoriel a été conçu sous OpenMV IDE 4.8.11)
+→ Installez OpenMV IDE <https://openmv.io/pages/download> puis lancez l’application. (Ce tutoriel a été conçu sous OpenMV IDE 4.8.11)
 → Commencez par vous assurer que la caméra est à jour en la branchant via le câble USB et en allant dans Outils > Installer la dernière version de développement.
 → Une fois cela fait, allez dans Outils > Système de fichier ROM > Modifier les romfs sur une came OpenMV.
-→ Une fenêtre s’ouvre : cliquez sur Ajouter un fichier (deuxième bouton en partant de la gauche en bas de la page) et sélectionnez le fichier network_hybride.tflite de l'étape 1 (vous remarquez que se trouve sur cette page tous les modèles exemples crées par l’entreprise). Pour l'optimisation, séléctionnez "Optimisation moyenne" et validez. Si vous avez récupéré le fichier "network_hybride.tflite" de ce repo, choisissez "Aucune optimisation". 
-→ Enfin, cliquez sur “Commettre” (ou Commit le bouton bleu), une page s'ouvre laissez commettre un fichier sur une came OpenMV et validez. C’est cette action qui grave physiquement le modèle dans la mémoire Flash de la caméra. 
+→ Une fenêtre s’ouvre : cliquez sur Ajouter un fichier (deuxième bouton en partant de la gauche en bas de la page) et sélectionnez le fichier network_hybride.tflite de l'étape 1 (vous remarquez que se trouve sur cette page tous les modèles exemples crées par l’entreprise). Pour l'optimisation, séléctionnez "Optimisation moyenne" et validez. Si vous avez récupéré le fichier "network_hybride.tflite" de ce repo, choisissez "Aucune optimisation".
+→ Enfin, cliquez sur “Commettre” (ou Commit le bouton bleu), une page s'ouvre laissez commettre un fichier sur une came OpenMV et validez. C’est cette action qui grave physiquement le modèle dans la mémoire Flash de la caméra.
 
 ![Bouton pour commettre le fichier tflite dans la ROMFS d'OpenMV IDE](images/imI.png)
 
@@ -155,11 +156,11 @@ Pour ne pas faire de ce script une simple “boîte noire”, voici les trois m�
 
 La caméra est configurée dans le code qui vient nativement avec le logiciel OpenMV IDE, grâce à ces deux commandes :
 
-cam.pixformat(csi.RGB565), qui instaure le format de couleur de 16 bits par pixel, et cam.window((192,192)), qui applique un recadrage matériel au centre de l’image. Cette opération est cruciale car notre modèle YOLOv8 a été entraîné spécifiquement sur des images de 192x192 pixels. 
+cam.pixformat(csi.RGB565), qui instaure le format de couleur de 16 bits par pixel, et cam.window((192,192)), qui applique un recadrage matériel au centre de l’image. Cette opération est cruciale car notre modèle YOLOv8 a été entraîné spécifiquement sur des images de 192x192 pixels.
 
 ### 3.1.2 Le blindage anti-crash ou “parsing”
 
-Notre modèle d’IA renvoie ses résultats sous la forme de matrices (des listes de nombres imbriquées). Parfois, ces formats varient et font planter les scripts. C’est pourquoi dans ce code nous avons conçu une fonction **extraire_multiclasse(predictions)** qui agit ici comme un bouclier : elle lit les données renvoyées par l’IA pour extraire uniquement les données (x, y, largeur, hauteur), le score de confiance et l’ID de la classe, en ignorant tout composant anormal qui pourrait causer un crash. 
+Notre modèle d’IA renvoie ses résultats sous la forme de matrices (des listes de nombres imbriquées). Parfois, ces formats varient et font planter les scripts. C’est pourquoi dans ce code nous avons conçu une fonction **extraire_multiclasse(predictions)** qui agit ici comme un bouclier : elle lit les données renvoyées par l’IA pour extraire uniquement les données (x, y, largeur, hauteur), le score de confiance et l’ID de la classe, en ignorant tout composant anormal qui pourrait causer un crash.
 
 ### 3.1.3 La logique de décision (choix du meilleur candidat)
 
@@ -173,13 +174,13 @@ La caméra peut voir plusieurs panneaux en même temps. S’il y a un vrai panne
 
 ## 3.2 Le script complet à embarquer
 
-Vous pouvez copier-coller ce code directement dans OpenMV IDE. Une fois le code lancé, vous verrez le flux vidéo avec les Bouding Boxes et les pourcentages s’afficher en direct sur votre ordinateur. 
+Vous pouvez copier-coller ce code directement dans OpenMV IDE. Une fois le code lancé, vous verrez le flux vidéo avec les Bouding Boxes et les pourcentages s’afficher en direct sur votre ordinateur.
 
 ```python
 import csi
 import time
 import ml
-from machine import UART # Import de la librairie UART
+from machine import UART  # Import de la librairie UART
 from ml.postprocessing.ultralytics import YoloV8
 
 # Initialisation de l'UART (Port 3 en général sur OpenMV, Baudrate: 115200)
@@ -204,12 +205,17 @@ net.labels = ["30km-h", "Interdit", "STOP"]
 clock = time.clock()
 print("🚀 Démarrage du flux vidéo multiclasse !")
 
+
 def extraire_multiclasse(predictions):
     resultats = []
     if not isinstance(predictions, list):
         return resultats
 
-    if len(predictions) == 1 and isinstance(predictions[0], list) and not (len(predictions[0]) > 0 and isinstance(predictions[0][0], tuple)):
+    if (
+        len(predictions) == 1
+        and isinstance(predictions[0], list)
+        and not (len(predictions[0]) > 0 and isinstance(predictions[0][0], tuple))
+    ):
         dossiers = predictions[0]
     else:
         dossiers = predictions
@@ -223,6 +229,7 @@ def extraire_multiclasse(predictions):
                     resultats.append((rect, score, class_id))
     return resultats
 
+
 while True:
     clock.tick()
     img = cam.snapshot()
@@ -232,14 +239,18 @@ while True:
 
     # Variables pour l'envoi UART
     meilleur_score = 0
-    ordre_a_envoyer = "N" # 'N' pour Rien par défaut
+    ordre_a_envoyer = "N"  # 'N' pour Rien par défaut
 
     for rect, score, class_id in detections:
         try:
             x, y, w, h = int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
             img.draw_rectangle((x, y, w, h), color=(255, 0, 0), thickness=2)
 
-            nom_classe = net.labels[class_id] if class_id < len(net.labels) else f"Classe {class_id}"
+            nom_classe = (
+                net.labels[class_id]
+                if class_id < len(net.labels)
+                else f"Classe {class_id}"
+            )
             pourcentage = int(score * 100)
             label = f"{nom_classe} {pourcentage}%"
 
@@ -254,11 +265,11 @@ while True:
             # Sélection du panneau avec la meilleure confiance ---
             if score > meilleur_score:
                 meilleur_score = score
-                if class_id == 0:   # 30km-h
+                if class_id == 0:  # 30km-h
                     ordre_a_envoyer = "V"
-                elif class_id == 1: # Interdit
+                elif class_id == 1:  # Interdit
                     ordre_a_envoyer = "I"
-                elif class_id == 2: # STOP
+                elif class_id == 2:  # STOP
                     ordre_a_envoyer = "S"
 
         except Exception as e:
@@ -269,7 +280,6 @@ while True:
     uart.write(ordre_a_envoyer + "\n")
 
     print("FPS: ", clock.fps())
-
 ```
 
 # Étape 4 : Câble matériel (communication Jacdac)
@@ -278,7 +288,7 @@ Maintenant que la caméra et son modèle sont fonctionnels, il faut parvenir à 
 
 ## 4.1 Pourquoi utiliser le port Jacdac ?
 
-Pour ce projet, il a été décidé d’utiliser le port Jacdac pour suivre les contraintes matérielles de la STeaMi. La carte possède plusieurs ports UART, mais la plupart sont inutilisables pour notre application. L’UART principal, par exemple, est physiquement soudé au port USB de la carte, ce qui risquerait de créer un signal fantôme qui perturberait totalement la communication entre la caméra et le robot. Le port Jacdac, quant à lui, est librement accessible et utilisable. Bien qu’il soit nativement conçu pour des communications en single wire en half-duplex, ses broches physiques (PB6 et PB7) sont reliées à un véritable UART matériel. C’est donc ce port que nous allons utiliser pour y brancher notre caméra. 
+Pour ce projet, il a été décidé d’utiliser le port Jacdac pour suivre les contraintes matérielles de la STeaMi. La carte possède plusieurs ports UART, mais la plupart sont inutilisables pour notre application. L’UART principal, par exemple, est physiquement soudé au port USB de la carte, ce qui risquerait de créer un signal fantôme qui perturberait totalement la communication entre la caméra et le robot. Le port Jacdac, quant à lui, est librement accessible et utilisable. Bien qu’il soit nativement conçu pour des communications en single wire en half-duplex, ses broches physiques (PB6 et PB7) sont reliées à un véritable UART matériel. C’est donc ce port que nous allons utiliser pour y brancher notre caméra.
 
 ## 4.2 Anatomie du câble et branchement du Jacdac
 
@@ -295,7 +305,7 @@ Il est impératif de se munir d’un multimètre pour vérifier l’ordre des c�
 • Reliez le fil **GND** du Jacdac à la broche **GND** de la caméra.  
 
 **Côté robot (récepteur) :**
-• Branchez simplement le connecteur Jacdac sur le port dédié de la carte STeaMi. Sur la carte, ce port est physiquement relié aux broches `PB6` et `PB7` du microcontrôleur. 
+• Branchez simplement le connecteur Jacdac sur le port dédié de la carte STeaMi. Sur la carte, ce port est physiquement relié aux broches `PB6` et `PB7` du microcontrôleur.
 
 # Étape 5 : Le code du robot STeaMi (C++/Arduino IDE)
 
@@ -310,7 +320,7 @@ L'astuce logicielle consiste à utiliser la fonction JacdacSerial.setHalfDuplex(
 
 Voici l’extrait de code à intégrer dans le programme principal du robot. *(le code entier est fourni en annexe)*
 
-Au tout début du code, dans les includes : 
+Au tout début du code, dans les includes :
 
 ```arduino
 #ifdef ARDUINO_API_VERSION  // core STM32 3.x (celui qu'installe l'Arduino IDE) : la classe s'appelle Uart
@@ -400,7 +410,7 @@ void gestion_IA() {
 
 ## 5.3 Intégration globale au robot 4x4 et comportement final
 
-Le code de pilotage que nous avons intégré plus haut n’est qu’une brique au sein du programme complet du robot 4x4. Pour rappel, ce robot pédagogique est richement équipé : 4 moteurs à courant continu avec codeurs, 6 capteurs de distance (TOF), un sonar, un module Bluetooth (BLE) et un bandeau de LED. 
+Le code de pilotage que nous avons intégré plus haut n’est qu’une brique au sein du programme complet du robot 4x4. Pour rappel, ce robot pédagogique est richement équipé : 4 moteurs à courant continu avec codeurs, 6 capteurs de distance (TOF), un sonar, un module Bluetooth (BLE) et un bandeau de LED.
 
 Notre intelligence artificielle s’intègre harmonieusement dans le fonctionnement de ce robot.
 
@@ -408,21 +418,21 @@ La fonction gestion_IA() est appelée en continu dans la fonction loop() de la c
 
 Le code intègre également un coupe-circuit prioritaire via les "bumpers" (les pare-chocs tactiles du robot). Si le robot heurte un obstacle, la variable `flagBMP` s'active et stoppe les moteurs. Cette sécurité matérielle supplante totalement la caméra : même si l'IA voit un panneau "30 km/h" et donne l'ordre d'avancer, le robot restera figé pour éviter un accident. De plus, l'action du robot ne se limite pas à ses moteurs. Les prédictions de l'IA pilotent directement le stick de 8 LEDs Neopixel placé sur la carrosserie. Cela offre un excellent retour visuel lors des ateliers : le bandeau s'illumine entièrement en rouge pour le Stop, en bleu pour le Sens Interdit, et en vert pour les 30 km/h.
 
-**À noter – La latence matérielle :** Lors des essais empiriques en conditions réelles, vous constaterez une légère latence (de 1 à 2 secondes) entre le moment où la caméra détecte le panneau et le moment où le robot exécute physiquement l'action. C'est un comportement parfaitement normal. Ce léger délai est dû au temps de traitement cumulé (inférence de l'image par le réseau de neurones + envoi de la trame via le câble Jacdac + traitement de la boucle principale du robot). 
+**À noter – La latence matérielle :** Lors des essais empiriques en conditions réelles, vous constaterez une légère latence (de 1 à 2 secondes) entre le moment où la caméra détecte le panneau et le moment où le robot exécute physiquement l'action. C'est un comportement parfaitement normal. Ce léger délai est dû au temps de traitement cumulé (inférence de l'image par le réseau de neurones + envoi de la trame via le câble Jacdac + traitement de la boucle principale du robot).
 
-# Étape 6 : Aller plus loin, ajouter de nouveaux panneaux :
+# Étape 6 : Aller plus loin, ajouter de nouveaux panneaux
 
 Le projet a été conçu pour être évolutif, si vous souhaitez que le robot plus de 3 panneaux, la procédure est simple.
 
-## 6.1 : Côté entraînement :
+## 6.1 : Côté entraînement
 
-Sur Roboflow comme sur Colab, rien n’est à changer ! Il suffit simplement d’importer de nouvelles images et de les annoter en créant de nouvelles classes sur Roboflow. Sur Colab, lancer le script avec un nouveau dataset qui contient plus panneaux et suffisant, il suffira simplement d’exporter le fichier network_hybride.tflite mis à jour. 
+Sur Roboflow comme sur Colab, rien n’est à changer ! Il suffit simplement d’importer de nouvelles images et de les annoter en créant de nouvelles classes sur Roboflow. Sur Colab, lancer le script avec un nouveau dataset qui contient plus panneaux et suffisant, il suffira simplement d’exporter le fichier network_hybride.tflite mis à jour.
 
 ## 6.2 : Côté caméra (code MicroPython)
 
-C’est ici que les modifications interviennent. Il faut indiquer au code les nouveaux noms à afficher, et quelle lettre envoyer au robot lorsqu’ils sont détectés. 
+C’est ici que les modifications interviennent. Il faut indiquer au code les nouveaux noms à afficher, et quelle lettre envoyer au robot lorsqu’ils sont détectés.
 
-Dans un premier temps, il faudra mettre à jour la liste des labels. Il faut trouver la ligne net.labels au début du script et y ajouter les nouveaux panneaux, strictement dans le même ordre que celui défini par Roboflow. (Si vous êtes perdus, en installant le dataset sur votre ordinateur, vous trouverez un data.yaml qui contient l’ordre des panneaux). 
+Dans un premier temps, il faudra mettre à jour la liste des labels. Il faut trouver la ligne net.labels au début du script et y ajouter les nouveaux panneaux, strictement dans le même ordre que celui défini par Roboflow. (Si vous êtes perdus, en installant le dataset sur votre ordinateur, vous trouverez un data.yaml qui contient l’ordre des panneaux).
 
 ```python
 # Avant (3 panneaux)
@@ -432,9 +442,9 @@ net.labels = ["30km-h", "Interdit", "STOP"]
 net.labels = ["30km-h", "Interdit", "STOP", "Droite", "Feu-Rouge"]
 ```
 
-Une fois cela fait, il faut assigner une nouvelle lettre comme dit précédemment : 
+Une fois cela fait, il faut assigner une nouvelle lettre comme dit précédemment :
 
-Dans la boucle principale du code, dans la zone commentée “Sélection du panneau avec la meilleure confiance”, ajoutez des conditions elif pour lier le nouvel ID à une nouvelle lettre, exemple : 
+Dans la boucle principale du code, dans la zone commentée “Sélection du panneau avec la meilleure confiance”, ajoutez des conditions elif pour lier le nouvel ID à une nouvelle lettre, exemple :
 
 ```python
 # Sélection du panneau avec la meilleure confiance ---

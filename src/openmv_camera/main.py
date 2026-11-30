@@ -1,7 +1,8 @@
-import csi
 import time
+
+import csi
 import ml
-from machine import UART 
+from machine import UART
 from ml.postprocessing.ultralytics import YoloV8
 
 # Initialisation de l'UART (Port 3 en général sur OpenMV, Baudrate: 115200)
@@ -26,12 +27,17 @@ net.labels = ["30km-h", "Interdit", "STOP"]
 clock = time.clock()
 print("🚀 Démarrage du flux vidéo multiclasse !")
 
+
 def extraire_multiclasse(predictions):
     resultats = []
     if not isinstance(predictions, list):
         return resultats
 
-    if len(predictions) == 1 and isinstance(predictions[0], list) and not (len(predictions[0]) > 0 and isinstance(predictions[0][0], tuple)):
+    if (
+        len(predictions) == 1
+        and isinstance(predictions[0], list)
+        and not (len(predictions[0]) > 0 and isinstance(predictions[0][0], tuple))
+    ):
         dossiers = predictions[0]
     else:
         dossiers = predictions
@@ -45,6 +51,7 @@ def extraire_multiclasse(predictions):
                     resultats.append((rect, score, class_id))
     return resultats
 
+
 while True:
     clock.tick()
     img = cam.snapshot()
@@ -54,14 +61,18 @@ while True:
 
     # Variables pour l'envoi UART
     meilleur_score = 0
-    ordre_a_envoyer = "N" # 'N' pour Rien par défaut
+    ordre_a_envoyer = "N"  # 'N' pour Rien par défaut
 
     for rect, score, class_id in detections:
         try:
             x, y, w, h = int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
             img.draw_rectangle((x, y, w, h), color=(255, 0, 0), thickness=2)
 
-            nom_classe = net.labels[class_id] if class_id < len(net.labels) else f"Classe {class_id}"
+            nom_classe = (
+                net.labels[class_id]
+                if class_id < len(net.labels)
+                else f"Classe {class_id}"
+            )
             pourcentage = int(score * 100)
             label = f"{nom_classe} {pourcentage}%"
 
@@ -76,14 +87,15 @@ while True:
             # --- Sélection du panneau avec la meilleure confiance ---
             if score > meilleur_score:
                 meilleur_score = score
-                if class_id == 0:   # 30km-h
+                if class_id == 0:  # 30km-h
                     ordre_a_envoyer = "V"
-                elif class_id == 1: # Interdit
+                elif class_id == 1:  # Interdit
                     ordre_a_envoyer = "I"
-                elif class_id == 2: # STOP
+                elif class_id == 2:  # STOP
                     ordre_a_envoyer = "S"
 
-        except Exception as e:
+        # Une détection mal formée ne doit pas arrêter la boucle de la caméra.
+        except Exception as e:  # noqa: BLE001
             print("Erreur de dessin :", e)
 
     # Envoi de l'ordre via UART ---
