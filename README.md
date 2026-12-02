@@ -41,6 +41,17 @@ Ce dépôt est structuré pour une prise en main rapide et une séparation clair
 5. Connectez la broche `P4` et le `GND` de la caméra au port Jacdac du robot.
 6. Allumez le robot et placez un panneau devant la caméra !
 
+## Financement
+
+Le développement de ce projet a été financé dans le cadre du projet I-NOVMICRO #2.
+
+> Opération soutenue par l'État dans le cadre de l'AMI Compétences et Métiers d'Avenir du Programme France 2030, opéré par la Caisse des Dépôts.
+
+<p>
+  <img src="https://raw.githubusercontent.com/steamicc/assets/main/financeurs/france-2030.png" alt="France 2030" height="80">
+  <img src="https://raw.githubusercontent.com/steamicc/assets/main/financeurs/banque-des-territoires-caisse-des-depots.png" alt="Banque des Territoires – Caisse des Dépôts" height="80">
+</p>
+
 ## Licence
 
 Le **code** du dépôt (`src/` et `tests/`) est distribué sous la [licence publique générale GNU v3 ou ultérieure](LICENSE) (`GPL-3.0-or-later`), comme les bibliothèques STeaMi.
