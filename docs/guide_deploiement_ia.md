@@ -337,10 +337,23 @@ JacdacSerial.setHalfDuplex();
 JacdacSerial.begin(115200);
 ```
 
+Avec les autres variables globales, ajoutez celles de la réception des ordres :
+
+```arduino
+#define MENU_CAMERA 5          // position du mode "Camera" dans le menu
+#define SILENCE_CAMERA_MS 500  // sans ordre pendant ce temps (en ms), le robot s'arrête
+
+char ligneCamera[8];              // message de la caméra en cours de réception
+uint8_t longueurCamera = 0;       // nombre de caractères reçus dans ligneCamera
+char ordreCamera = 0;             // dernier ordre complet, 0 s'il est déjà exécuté
+unsigned long millisCamera = 0;   // date du dernier ordre reçu
+```
+
 Dans le void loop(), ajouter gestion_IA() de sorte à avoir :
 
 ```arduino
 void loop() {
+  gestion_interruptions();
   menu();
   gestion_IA();
 }
@@ -351,59 +364,89 @@ void loop() {
 ```arduino
 //------------------- début de la fonction gestion IA : -----------------
 
+// Vide la file du port série et garde le dernier ordre complet : la caméra envoie
+// plus de 40 messages par seconde, bien plus que la boucle n'en exécute.
+void lire_camera() {
+  while (JacdacSerial.available()) {
+    char c = JacdacSerial.read();
+    if (c != '\n') {
+      if (longueurCamera < sizeof ligneCamera) ligneCamera[longueurCamera++] = c;
+      continue;
+    }
+    // Un ordre est une seule lettre : le reste est un message abîmé, ignoré
+    if (longueurCamera == 1) {
+      ordreCamera = ligneCamera[0];
+      millisCamera = millis();
+    }
+    longueurCamera = 0;
+  }
+}
+
+void eteindre_LEDs() {
+  digitalWrite(LEDR, LOW);
+  digitalWrite(LEDG, LOW);
+  digitalWrite(LEDB, LOW);
+  strip.clear();
+}
+
 void gestion_IA() {
+  // On écoute toujours le câble relié à la caméra OpenMV : un ordre reçu pendant
+  // une autre fonction du menu est oublié, au lieu d'être exécuté plus tard.
+  lire_camera();
+  char ordre = ordreCamera;
+  ordreCamera = 0;
+
+  // La caméra ne pilote le robot que dans le mode "Camera" du menu. Après un appui
+  // sur Menu, il faut le choisir de nouveau.
+  if (posMenu != MENU_CAMERA || !flagValid) return;
+
   // 0. Sécurité anti-crash : Si le robot tape un mur (bumper), on bloque tout
   // même si la caméra dit d'avancer.
   if (flagBMP) {
     stop();
-    return; 
+    return;
   }
 
-  // On écoute le câble relié à la caméra OpenMV
-  if (JacdacSerial.available()) {
-    
-    // On lit la prédiction envoyée par MicroPython (la cam openMV)
-    String message = JacdacSerial.readStringUntil('\n');
-    message.trim(); 
-    
-    // Si on a bien reçu quelque chose
-    if (message.length() > 0) {
-      
-      // 1. On éteint les LEDs par défaut avant d'appliquer le nouvel ordre
-      digitalWrite(LEDR, LOW);
-      digitalWrite(LEDG, LOW);
-      digitalWrite(LEDB, LOW);
-      strip.clear(); 
-      
-      // 2. LOGIQUE D'ACTION (MOTEURS + LUMIÈRES)
-      if (message == "S") {
-        // --- PANNEAU STOP ---
-        stop();                               // Le robot s'arrête net
-        digitalWrite(LEDR, HIGH);             // LED STeaMi Rouge
-        strip.fill(strip.Color(150, 0, 0));   // Bandeau Robot Rouge
-      } 
-      else if (message == "V") {
-        // --- PANNEAU 30 KM/H ---
-        avant(120);                           // Le robot avance (Vitesse modérée 120 sur 255)
-        digitalWrite(LEDG, HIGH);             // LED STeaMi Verte
-        strip.fill(strip.Color(0, 150, 0));   // Bandeau Robot Vert
-      } 
-      else if (message == "I") {
-        // --- PANNEAU SENS INTERDIT ---
-        arriere(120);                         // Le robot recule 
-        digitalWrite(LEDB, HIGH);             // LED STeaMi Bleue
-        strip.fill(strip.Color(0, 0, 150));   // Bandeau Robot Bleu
-      }
-      else if (message == "N") {
-        // --- AUCUN PANNEAU (Mode Normal) ---
-        avant(150);                           // Le robot roule à sa vitesse de croisière (150)
-        // Les LEDs restent éteintes.
-      }
-
-      // 3. On affiche la lumière
-      strip.show();
-    }
+  // La caméra ne répond plus (câble débranché, programme arrêté) : on s'arrête
+  if (millis() - millisCamera > SILENCE_CAMERA_MS) {
+    stop();
+    eteindre_LEDs();
+    strip.show();
+    return;
   }
+
+  if (ordre == 0) return;  // rien de nouveau
+
+  // 1. On éteint les LEDs par défaut avant d'appliquer le nouvel ordre
+  eteindre_LEDs();
+
+  // 2. LOGIQUE D'ACTION (MOTEURS + LUMIÈRES)
+  if (ordre == 'S') {
+    // --- PANNEAU STOP ---
+    stop();                               // Le robot s'arrête net
+    digitalWrite(LEDR, HIGH);             // LED STeaMi Rouge
+    strip.fill(strip.Color(150, 0, 0));   // Bandeau Robot Rouge
+  }
+  else if (ordre == 'V') {
+    // --- PANNEAU 30 KM/H ---
+    avant(120);                           // Le robot avance (Vitesse modérée 120 sur 255)
+    digitalWrite(LEDG, HIGH);             // LED STeaMi Verte
+    strip.fill(strip.Color(0, 150, 0));   // Bandeau Robot Vert
+  }
+  else if (ordre == 'I') {
+    // --- PANNEAU SENS INTERDIT ---
+    arriere(120);                         // Le robot recule
+    digitalWrite(LEDB, HIGH);             // LED STeaMi Bleue
+    strip.fill(strip.Color(0, 0, 150));   // Bandeau Robot Bleu
+  }
+  else if (ordre == 'N') {
+    // --- AUCUN PANNEAU (Mode Normal) ---
+    avant(150);                           // Le robot roule à sa vitesse de croisière (150)
+    // Les LEDs restent éteintes.
+  }
+
+  // 3. On affiche la lumière
+  strip.show();
 }
 //------------------- fin de la fonction gestion IA : -----------------
 ```
@@ -414,11 +457,15 @@ Le code de pilotage que nous avons intégré plus haut n’est qu’une brique a
 
 Notre intelligence artificielle s’intègre harmonieusement dans le fonctionnement de ce robot.
 
-La fonction gestion_IA() est appelée en continu dans la fonction loop() de la carte Arduino, travaillant en parallèle de la fonction menu() qui gère les autres capteurs du robot.
+La fonction gestion_IA() est appelée en continu dans la fonction loop() de la carte Arduino, après la fonction menu() qui gère les autres capteurs du robot.
+
+La caméra pilote le robot dès l'allumage : c'est le mode « Camera » du menu. Un appui sur le bouton Menu arrête le robot et rend la main au menu. Pour redonner le pilotage à la caméra, il faut choisir « Camera » avec le joystick (haut ou bas), puis valider (gauche ou droite). Dans les autres modes (BLE, déplacement, TOF, sonar, IMU), les ordres de la caméra sont ignorés.
+
+La caméra envoie un ordre par image, bien plus vite que la boucle du robot ne tourne. La fonction lire_camera() lit donc tous les messages arrivés et ne garde que le dernier : le robot réagit à ce que la caméra voit maintenant. Si plus aucun ordre n'arrive pendant une demi-seconde (câble débranché, programme de la caméra arrêté), le robot s'arrête. Il repart quand les ordres reviennent.
 
 Le code intègre également un coupe-circuit prioritaire via les "bumpers" (les pare-chocs tactiles du robot). Si le robot heurte un obstacle, la variable `flagBMP` s'active et stoppe les moteurs. Cette sécurité matérielle supplante totalement la caméra : même si l'IA voit un panneau "30 km/h" et donne l'ordre d'avancer, le robot restera figé pour éviter un accident. De plus, l'action du robot ne se limite pas à ses moteurs. Les prédictions de l'IA pilotent directement le stick de 8 LEDs Neopixel placé sur la carrosserie. Cela offre un excellent retour visuel lors des ateliers : le bandeau s'illumine entièrement en rouge pour le Stop, en bleu pour le Sens Interdit, et en vert pour les 30 km/h.
 
-**À noter – La latence matérielle :** Lors des essais empiriques en conditions réelles, vous constaterez une légère latence (de 1 à 2 secondes) entre le moment où la caméra détecte le panneau et le moment où le robot exécute physiquement l'action. C'est un comportement parfaitement normal. Ce léger délai est dû au temps de traitement cumulé (inférence de l'image par le réseau de neurones + envoi de la trame via le câble Jacdac + traitement de la boucle principale du robot).
+**À noter – La latence :** Entre le moment où la caméra détecte le panneau et celui où le robot agit, il s'écoule un court délai : l'analyse de l'image, puis au plus un tour de la boucle du robot (environ 150 ms).
 
 # Étape 6 : Aller plus loin, ajouter de nouveaux panneaux
 
@@ -470,18 +517,18 @@ Le robot va maintenant recevoir ces nouvelles lettres, il faut lui indiquer comm
 
 ```python
 // ... (code existant)
-      else if (message == "N") {
+      else if (ordre == 'N') {
         // --- AUCUN PANNEAU (Mode Normal) ---
         avant(150);
       }
       
       // >>> AJOUTEZ VOS NOUVELLES ACTIONS ICI <<<
-      else if (message == "D") {
+      else if (ordre == 'D') {
         // --- OBLIGATION DROITE ---
         rot_droite(150);                      // Le robot tourne sur lui-même
         digitalWrite(LEDG, HIGH);             // Clignotant Vert
       }
-      else if (message == "F") {
+      else if (ordre == 'F') {
         // --- FEU ROUGE ---
         stop();                               // Le robot s'arrête
         strip.fill(strip.Color(150, 50, 0));  // Bandeau Orange/Rouge

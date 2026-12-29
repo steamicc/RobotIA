@@ -40,6 +40,7 @@ Ce dépôt est structuré pour une prise en main rapide et une séparation clair
    Il fonctionne sur les cartes STeaMi V1a, V1b et V1c. Bibliothèques à installer avec le gestionnaire de bibliothèques de l'Arduino IDE : `STeaMi` (écran, boutons et IMU de la carte), `STM32duinoBLE`, `PCF8574` (Rob Tillaart), `VL53L0X` (Pololu), `Adafruit NeoPixel` et `STM32_TimerInterrupt`.
 5. Connectez la broche `P4` et le `GND` de la caméra au port Jacdac du robot.
 6. Allumez le robot et placez un panneau devant la caméra !
+   Le robot avance dès l'allumage. Un appui sur le bouton Menu l'arrête ; pour redonner le pilotage à la caméra, choisissez « Camera » dans le menu avec le joystick, puis validez.
 
 ## Financement
 
