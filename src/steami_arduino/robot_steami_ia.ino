@@ -103,6 +103,11 @@ HardwareSerial JacdacSerial(PB7, PB6); //déclaration du serial jacdac avec la c
 #define CorrectionArrD 50
 #define CorrectionArrG 35
 
+// Position du mode "Camera" dans le menu : le seul où la caméra pilote le robot
+#define MENU_CAMERA 5
+// Sans ordre de la caméra pendant ce temps (en ms), le robot s'arrête
+#define SILENCE_CAMERA_MS 500
+
 uint8_t posMenu = 0;
 uint8_t lastUp = HIGH;
 uint8_t lastDown = HIGH;
@@ -136,6 +141,11 @@ volatile uint8_t compt_CO_AVG = 0;
 
 unsigned long millisBLE = 0;
 unsigned long millisSonar = 0;
+
+char ligneCamera[8];              // message de la caméra en cours de réception
+uint8_t longueurCamera = 0;       // nombre de caractères reçus dans ligneCamera
+char ordreCamera = 0;             // dernier ordre complet, 0 s'il est déjà exécuté
+unsigned long millisCamera = 0;   // date du dernier ordre reçu
 
 Servo servomoteur;  // Nom du servo
 
@@ -300,6 +310,9 @@ void setup() {
   servomoteur.write(angle);        // on positonne le servomoteur à 90 degrés
   delay(2000);
   servomoteur.detach();  // on détache le servomoteur
+  posMenu = MENU_CAMERA;   // la caméra pilote le robot dès l'allumage
+  flagValid = true;
+  millisCamera = millis();
 }
 
 // ********************* loop *************************************
@@ -593,8 +606,8 @@ void rainbow(int wait) {
 // ----------- début des fonctions d'affichage du Menu ---------
 // Le menu principal, avec la fonction numéro "selection" dans une box
 void afficheMenu(int8_t selection) {
-  const char* fonctions[] = { "BLE", "Deplacement", "TOF", "Sonar", "IMU" };
-  afficheLignes(fonctions, 5, selection);
+  const char* fonctions[] = { "BLE", "Deplacement", "TOF", "Sonar", "IMU", "Camera" };
+  afficheLignes(fonctions, 6, selection);
 }
 
 // Niveau d'un bouton du D-PAD (LOW = appuyé) ; HIGH si le GPIO expander ne répond pas
@@ -621,12 +634,12 @@ void menu() {
   if (flagUp) {
     posMenu--;
     flagUp = false;
-    flagAffiche = false;
+    quitterFonction();
   }
   if (flagDown) {
     posMenu++;
     flagDown = false;
-    flagAffiche = false;
+    quitterFonction();
   }
   switch (posMenu) {
     case 0:
@@ -697,18 +710,32 @@ void menu() {
         flagAffiche = true;
       }
       break;
+    case MENU_CAMERA:  // le pilotage est dans gestion_IA()
+      if (!flagAffiche) {
+        afficheMenu(MENU_CAMERA);
+        flagAffiche = true;
+      }
+      break;
     default:
-      if (posMenu == 5) {
+      if (posMenu == MENU_CAMERA + 1) {
         posMenu = 0;
         flagAffiche = false;
       }
       if (posMenu == 255) {
-        posMenu = 4;
+        posMenu = MENU_CAMERA;
         flagAffiche = false;
       }
       break;
   }
   delay(150);
+}
+
+// Changement de ligne dans le menu : la fonction en cours s'arrête, la suivante
+// attend d'être validée. Sinon, le robot continuerait seul sur son dernier ordre.
+void quitterFonction() {
+  if (flagValid) stop();
+  flagValid = false;
+  flagAffiche = false;
 }
 // ----------- fin de la fonction Menu ---------
 
@@ -1308,58 +1335,88 @@ void rxCharacteristicWritten(BLEDevice central, BLECharacteristic characteristic
 
 //------------------- début de la fonction gestion IA : -----------------
 
+// Vide la file du port série et garde le dernier ordre complet : la caméra envoie
+// plus de 40 messages par seconde, bien plus que la boucle n'en exécute.
+void lire_camera() {
+  while (JacdacSerial.available()) {
+    char c = JacdacSerial.read();
+    if (c != '\n') {
+      if (longueurCamera < sizeof ligneCamera) ligneCamera[longueurCamera++] = c;
+      continue;
+    }
+    // Un ordre est une seule lettre : le reste est un message abîmé, ignoré
+    if (longueurCamera == 1) {
+      ordreCamera = ligneCamera[0];
+      millisCamera = millis();
+    }
+    longueurCamera = 0;
+  }
+}
+
+void eteindre_LEDs() {
+  digitalWrite(LEDR, LOW);
+  digitalWrite(LEDG, LOW);
+  digitalWrite(LEDB, LOW);
+  strip.clear();
+}
+
 void gestion_IA() {
+  // On écoute toujours le câble relié à la caméra OpenMV : un ordre reçu pendant
+  // une autre fonction du menu est oublié, au lieu d'être exécuté plus tard.
+  lire_camera();
+  char ordre = ordreCamera;
+  ordreCamera = 0;
+
+  // La caméra ne pilote le robot que dans le mode "Camera" du menu. Après un appui
+  // sur Menu, il faut le choisir de nouveau.
+  if (posMenu != MENU_CAMERA || !flagValid) return;
+
   // 0. Sécurité anti-crash : Si le robot tape un mur (bumper), on bloque tout
   // même si la caméra dit d'avancer.
   if (flagBMP) {
     stop();
-    return; 
+    return;
   }
 
-  // On écoute le câble relié à la caméra OpenMV
-  if (JacdacSerial.available()) {
-    
-    // On lit la prédiction envoyée par MicroPython (la cam openMV)
-    String message = JacdacSerial.readStringUntil('\n');
-    message.trim(); 
-    
-    // Si on a bien reçu quelque chose
-    if (message.length() > 0) {
-      
-      // 1. On éteint les LEDs par défaut avant d'appliquer le nouvel ordre
-      digitalWrite(LEDR, LOW);
-      digitalWrite(LEDG, LOW);
-      digitalWrite(LEDB, LOW);
-      strip.clear(); 
-      
-      // 2. LOGIQUE D'ACTION (MOTEURS + LUMIÈRES)
-      if (message == "S") {
-        // --- PANNEAU STOP ---
-        stop();                               // Le robot s'arrête net
-        digitalWrite(LEDR, HIGH);             // LED STeaMi Rouge
-        strip.fill(strip.Color(150, 0, 0));   // Bandeau Robot Rouge
-      } 
-      else if (message == "V") {
-        // --- PANNEAU 30 KM/H ---
-        avant(120);                           // Le robot avance (Vitesse modérée 120 sur 255)
-        digitalWrite(LEDG, HIGH);             // LED STeaMi Verte
-        strip.fill(strip.Color(0, 150, 0));   // Bandeau Robot Vert
-      } 
-      else if (message == "I") {
-        // --- PANNEAU SENS INTERDIT ---
-        arriere(120);                         // Le robot recule 
-        digitalWrite(LEDB, HIGH);             // LED STeaMi Bleue
-        strip.fill(strip.Color(0, 0, 150));   // Bandeau Robot Bleu
-      }
-      else if (message == "N") {
-        // --- AUCUN PANNEAU (Mode Normal) ---
-        avant(150);                           // Le robot roule à sa vitesse de croisière (150)
-        // Les LEDs restent éteintes.
-      }
-
-      // 3. On affiche la lumière
-      strip.show();
-    }
+  // La caméra ne répond plus (câble débranché, programme arrêté) : on s'arrête
+  if (millis() - millisCamera > SILENCE_CAMERA_MS) {
+    stop();
+    eteindre_LEDs();
+    strip.show();
+    return;
   }
+
+  if (ordre == 0) return;  // rien de nouveau
+
+  // 1. On éteint les LEDs par défaut avant d'appliquer le nouvel ordre
+  eteindre_LEDs();
+
+  // 2. LOGIQUE D'ACTION (MOTEURS + LUMIÈRES)
+  if (ordre == 'S') {
+    // --- PANNEAU STOP ---
+    stop();                               // Le robot s'arrête net
+    digitalWrite(LEDR, HIGH);             // LED STeaMi Rouge
+    strip.fill(strip.Color(150, 0, 0));   // Bandeau Robot Rouge
+  }
+  else if (ordre == 'V') {
+    // --- PANNEAU 30 KM/H ---
+    avant(120);                           // Le robot avance (Vitesse modérée 120 sur 255)
+    digitalWrite(LEDG, HIGH);             // LED STeaMi Verte
+    strip.fill(strip.Color(0, 150, 0));   // Bandeau Robot Vert
+  }
+  else if (ordre == 'I') {
+    // --- PANNEAU SENS INTERDIT ---
+    arriere(120);                         // Le robot recule
+    digitalWrite(LEDB, HIGH);             // LED STeaMi Bleue
+    strip.fill(strip.Color(0, 0, 150));   // Bandeau Robot Bleu
+  }
+  else if (ordre == 'N') {
+    // --- AUCUN PANNEAU (Mode Normal) ---
+    avant(150);                           // Le robot roule à sa vitesse de croisière (150)
+    // Les LEDs restent éteintes.
+  }
+
+  // 3. On affiche la lumière
+  strip.show();
 }
 //------------------- fin de la fonction gestion IA : -----------------
