@@ -968,11 +968,17 @@ void ligneTOF(char* ligne, size_t taille, const char* nom, uint16_t mesure, bool
   }
 }
 
+// Mesure moins la correction du capteur, ou 0 pour un obstacle plus proche que la
+// correction : la soustraction passerait sous zéro et donnerait environ 65 000 mm.
+uint16_t corrigeTOF(uint16_t mesure, uint16_t correction) {
+  return mesure > correction ? mesure - correction : 0;
+}
+
 void mesureTOF() {
   char ligne1[24], ligne2[24], ligne3[24], ligne4[24], ligne5[24], ligne6[24];
   char* lignesTOF[] = { ligne1, ligne2, ligne3, ligne4, ligne5, ligne6 };
   bool timeout;
-  uint16_t mesTOF1 = ((ToF1.readRangeContinuousMillimeters()) - CorrectionVideD);
+  uint16_t mesTOF1 = corrigeTOF(ToF1.readRangeContinuousMillimeters(), CorrectionVideD);
 #ifdef DEBUG
   Serial.print("TOF Vide D = ");
   Serial.print(mesTOF1);
@@ -985,7 +991,7 @@ void mesureTOF() {
     Serial.println(" TIMEOUT");
 #endif
   }
-  uint16_t mesTOF2 = ((ToF2.readRangeContinuousMillimeters()) - CorrectionVideG);
+  uint16_t mesTOF2 = corrigeTOF(ToF2.readRangeContinuousMillimeters(), CorrectionVideG);
 #ifdef DEBUG
   Serial.print("   |   TOF Vide G = ");
   Serial.print(mesTOF2);
@@ -998,7 +1004,7 @@ void mesureTOF() {
     Serial.println(" TIMEOUT");
 #endif
   }
-  uint16_t mesTOF3 = ((ToF3.readRangeContinuousMillimeters()) - CorrectionAvD);
+  uint16_t mesTOF3 = corrigeTOF(ToF3.readRangeContinuousMillimeters(), CorrectionAvD);
 #ifdef DEBUG
   Serial.print("   |   TOF Av.  D = ");
   Serial.print(mesTOF3);
@@ -1011,7 +1017,7 @@ void mesureTOF() {
     Serial.println(" TIMEOUT");
 #endif
   }
-  uint16_t mesTOF4 = ((ToF4.readRangeContinuousMillimeters()) - CorrectionAvG);
+  uint16_t mesTOF4 = corrigeTOF(ToF4.readRangeContinuousMillimeters(), CorrectionAvG);
 #ifdef DEBUG
   Serial.print("   |   TOF Av.  G = ");
   Serial.print(mesTOF4);
@@ -1024,7 +1030,7 @@ void mesureTOF() {
     Serial.println(" TIMEOUT");
 #endif
   }
-  uint16_t mesTOF5 = ((ToF5.readRangeContinuousMillimeters()) - CorrectionArrD);
+  uint16_t mesTOF5 = corrigeTOF(ToF5.readRangeContinuousMillimeters(), CorrectionArrD);
 #ifdef DEBUG
   Serial.print("   |   TOF Arr  D = ");
   Serial.print(mesTOF5);
@@ -1037,7 +1043,7 @@ void mesureTOF() {
     Serial.println(" TIMEOUT");
 #endif
   }
-  uint16_t mesTOF6 = ((ToF6.readRangeContinuousMillimeters()) - CorrectionArrG);
+  uint16_t mesTOF6 = corrigeTOF(ToF6.readRangeContinuousMillimeters(), CorrectionArrG);
 #ifdef DEBUG
   Serial.print("   |   TOF Arr  G = ");
   Serial.print(mesTOF6);
